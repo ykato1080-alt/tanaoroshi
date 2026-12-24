@@ -1,0 +1,2628 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>資材棚卸しスキャナー</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- html5-qrcode ライブラリ (バーコード & QRコード読み取り) -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <!-- Google Fonts (Inter & Noto Sans JP) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+    #reader {
+      width: 100%;
+      border: none !important;
+      border-radius: 0.75rem;
+      overflow: hidden;
+      background-color: #0f172a;
+    }
+    #reader video {
+      object-fit: cover;
+      border-radius: 0.75rem;
+    }
+    #reader__scan_region img {
+      display: none !important;
+    }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+    }
+    @keyframes slideDown {
+      from { transform: translate(-50%, -100%); opacity: 0; }
+      to { transform: translate(-50%, 0); opacity: 1; }
+    }
+    .toast-anim {
+      animation: slideDown 0.25s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col">
+<!-- 読み取り成功・警告時の画面フラッシュ枠 -->
+  <div id="scan-flash-overlay" style="position:fixed; inset:0; pointer-events:none; z-index:9999; border:14px solid transparent; background-color:transparent; opacity:0; transition:opacity 0.25s ease-out;"></div>
+  
+
+
+  <!-- トースト通知 -->
+  <div id="toast" class="hidden fixed top-32 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-xl shadow-xl font-bold text-sm text-white flex items-center space-x-2 toast-anim max-w-[90vw]">
+    <span id="toast-icon"></span>
+    <span id="toast-message"></span>
+  </div>
+
+  <!-- メインコンテンツエリア -->
+  <main class="flex-1 max-w-3xl w-full mx-auto px-3 sm:px-4 pt-3 pb-36">
+
+    <!-- ===================================== -->
+    <!-- タブ1: スキャン入力画面 -->
+    <!-- ===================================== -->
+    <section id="tab-scan" class="space-y-4">
+
+      <!-- カメラ・スキャンカード -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        
+
+        <div class="p-3 space-y-3">
+          <!-- カメラ映像コンテナ -->
+          <div id="camera-wrapper" class="relative bg-slate-900 rounded-xl overflow-hidden min-h-[180px] flex flex-col items-center justify-center">
+            <div id="reader" class="w-full"></div>
+            <div id="camera-placeholder" class="text-center p-6 text-slate-300">
+              <svg class="w-12 h-12 mx-auto mb-2 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
+              </svg>
+              <p class="text-sm font-medium">カメラは停止中です</p>
+              <p class="text-xs text-slate-400 mt-1">下のボタンでカメラを起動してください</p>
+            </div>
+          </div>
+              <div class="p-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-700 flex items-center gap-1.5">
+            <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path>
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path>
+            </svg>
+            バーコード / QR読み取り
+          </h2>
+          <div class="flex items-center space-x-2">
+            <button id="btn-sound-toggle" type="button" onclick="toggleSound()" class="text-xs px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 font-semibold flex items-center gap-1 active:scale-95 transition">
+              🔊 音ON
+            </button>
+          </div>
+        </div>
+          <!-- カメラ操作ボタン -->
+          <div class="grid grid-cols-2 gap-2.5">
+            <button id="btn-start-camera" type="button" onclick="startCamera()" class="col-span-2 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold py-3.5 px-4 rounded-xl shadow-sm flex items-center justify-center gap-2 text-base transition active:scale-[0.98]">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+              </svg>
+              カメラを起動してスキャン
+            </button>
+            <button id="btn-stop-camera" type="button" onclick="stopCamera()" class="hidden col-span-2 bg-slate-700 hover:bg-slate-800 text-white font-bold py-3.5 px-4 rounded-xl shadow-sm flex items-center justify-center gap-2 text-base transition active:scale-[0.98]">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"></path>
+              </svg>
+              カメラを停止
+            </button>
+          </div>
+
+          <!-- 手動入力 & テスト用擬似スキャン -->
+          <div class="pt-2 border-t border-slate-100 space-y-2">
+            <div class="flex gap-2">
+              <input type="text" id="manual-code-input" placeholder="バーコードがない場合や読み取れない場合はこちらにコードを入力して検索を押してください..." class="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <button type="button" onclick="handleManualCode()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold px-4 py-2.5 rounded-xl text-sm active:scale-95 transition whitespace-nowrap">
+                検索
+              </button>
+            </div>
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-1">
+              <span class="text-[11px] font-bold text-slate-500 whitespace-nowrap mr-1">テスト用:</span>
+              <button type="button" onclick="simulateScan('4206000')" class="text-[11px] bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-1.5 rounded-lg font-semibold whitespace-nowrap active:bg-blue-100">ﾘｯﾄｱﾙﾐ</button>
+              <button type="button" onclick="simulateScan('4206001')" class="text-[11px] bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-1.5 rounded-lg font-semibold whitespace-nowrap active:bg-blue-100">ｼｪﾙｱﾙﾐ</button>
+              <button type="button" onclick="simulateScan('4205103')" class="text-[11px] bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-1.5 rounded-lg font-semibold whitespace-nowrap active:bg-blue-100">共通PC</button>
+              <button type="button" onclick="simulateScan('9999999')" class="text-[11px] bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-1.5 rounded-lg font-semibold whitespace-nowrap active:bg-amber-100">未登録コード</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 在庫入力フォームカード -->
+      <form id="inventory-form" onsubmit="submitInventory(event)" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="p-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-700 flex items-center gap-1.5">
+            <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
+            </svg>
+            在庫数入力
+          </h2>
+          <button type="button" onclick="resetForm()" class="text-xs text-slate-500 hover:text-slate-700 font-semibold px-2 py-1 rounded">
+            クリア
+          </button>
+        </div>
+
+        <div class="p-4 space-y-4">
+          <!-- 読み取り結果表示エリア -->
+          <div id="scanned-info-box" class="bg-slate-50 border-2 border-dashed border-slate-300 rounded-xl p-3.5 transition-colors">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2 mb-1">
+                  <span id="status-badge" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600">未スキャン</span>
+                  <span id="display-code" class="text-xs font-mono text-slate-500 font-semibold truncate">---</span>
+                </div>
+                <div id="display-name" class="text-base font-bold text-slate-800 leading-snug">バーコードを読み取ってください</div>
+                <div id="display-spec" class="text-xs text-slate-500 mt-0.5">規格: ---</div>
+              </div>
+              <div class="text-right shrink-0">
+                <span class="text-[11px] text-slate-500 block">単位</span>
+                <select id="form-unit" class="bg-white border border-slate-300 px-2 py-1 rounded-lg text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  <option value="㎏">㎏</option>
+                  <option value="m">m</option>
+                  <option value="枚">枚</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- 未登録資材の場合の資材名手動入力欄 -->
+            <div id="unregistered-fields" class="hidden mt-3 pt-3 border-t border-amber-200 space-y-2">
+              <p class="text-xs font-bold text-amber-800">※マスタに未登録のコードです。品名を入力してそのまま登録できます。</p>
+              <input type="text" id="custom-name" placeholder="品名を入力" class="w-full bg-white border border-amber-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+            </div>
+          </div>
+
+          <input type="hidden" id="form-code" required>
+
+          <!-- 保管場所 & 担当者 -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="form-location" class="block text-xs font-bold text-slate-600 mb-1">保管場所 <span class="text-red-500">*</span></label>
+              <select id="form-location" required class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-3 text-base font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="1階包材倉庫">1階包材倉庫</option>
+                <option value="2階包材倉庫">2階包材倉庫</option>
+                <option value="2階箱詰め室">2階箱詰め室</option>
+                <option value="2階原料処理室">2階原料処理室</option>
+                <option value="自動倉庫内">自動倉庫内</option>
+                <option value="出荷場">出荷場</option>
+              </select>
+            </div>
+            <div>
+              <label for="form-staff" class="block text-xs font-bold text-slate-600 mb-1">担当者名 <span class="text-red-500">*</span></label>
+              <input type="text" id="form-staff" required placeholder="例: 加登" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-3 text-base font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+          </div>
+
+          <!-- 実在庫数の入力 -->
+          <div>
+            <label for="form-qty" class="block text-xs font-bold text-slate-600 mb-1.5">実在庫数 <span class="text-red-500">*</span></label>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="adjustQty(-1)" class="w-14 h-14 bg-slate-200 hover:bg-slate-300 active:bg-slate-400 text-slate-800 rounded-xl text-2xl font-bold flex items-center justify-center shrink-0 transition active:scale-95">－</button>
+              <div class="relative flex-1">
+                <input type="number" id="form-qty" min="0" step="0.1" value="1" required class="w-full h-14 bg-white border-2 border-blue-500 rounded-xl text-center text-3xl font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-300">
+                <span id="qty-unit-label" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">㎏</span>
+              </div>
+              <button type="button" onclick="adjustQty(1)" class="w-14 h-14 bg-blue-100 hover:bg-blue-200 active:bg-blue-300 text-blue-800 rounded-xl text-2xl font-bold flex items-center justify-center shrink-0 transition active:scale-95">＋</button>
+            </div>
+            <!-- クイック加算ボタン: 0, +1, +10, +100, +1000 -->
+            <div class="grid grid-cols-5 gap-1.5 mt-2">
+              <button type="button" onclick="setQty(0)" class="py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold active:scale-95">0</button>
+              <button type="button" onclick="adjustQty(1)" class="py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold active:scale-95">+1</button>
+              <button type="button" onclick="adjustQty(10)" class="py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold active:scale-95">+10</button>
+              <button type="button" onclick="adjustQty(100)" class="py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold active:scale-95">+100</button>
+              <button type="button" onclick="adjustQty(1000)" class="py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold active:scale-95">+1,000</button>
+              <button type="button" onclick="adjustQty(10000)" class="py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold active:scale-95">+10,000</button>
+              <button type="button" onclick="adjustQty(100000)" class="py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold active:scale-95">+100,000</button>
+            </div>
+          </div>
+
+          <!-- 備考・メモ -->
+          <div>
+            <label for="form-note" class="block text-xs font-bold text-slate-600 mb-1">備考・メモ（任意）</label>
+            <input type="text" id="form-note" placeholder="端数あり、開封済み 等" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+          </div>
+
+          <!-- 登録ボタン -->
+          <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold py-4 rounded-xl shadow-md text-lg flex items-center justify-center gap-2 transition active:scale-[0.98]">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
+            </svg>
+            棚卸し実績を登録する
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ===================================== -->
+    <!-- タブ2: 棚卸し履歴・集計画面 -->
+    <!-- ===================================== -->
+    <section id="tab-history" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-slate-800">棚卸し履歴一覧</h2>
+            <p class="text-xs text-slate-500">登録データはこの端末に自動保存されます</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="downloadCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl shadow-sm flex items-center gap-1.5 active:scale-95 transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+              </svg>
+              CSV出力
+            </button>
+            <button type="button" onclick="confirmClearHistory()" class="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-bold px-3 py-2.5 rounded-xl active:scale-95 transition">
+              全削除
+            </button>
+          </div>
+        </div>
+
+        <!-- 検索・フィルタ -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100">
+          <input type="text" id="filter-keyword" oninput="renderHistory()" placeholder="品名・コード・担当者で検索..." class="sm:col-span-2 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <select id="filter-location" onchange="renderHistory()" class="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="">すべての保管場所</option>
+            <option value="1階包材倉庫">1階包材倉庫</option>
+            <option value="2階包材倉庫">2階包材倉庫</option>
+            <option value="2階箱詰め室">2階箱詰め室</option>
+            <option value="2階原料処理室">2階原料処理室</option>
+            <option value="自動倉庫内">自動倉庫内</option>
+            <option value="出荷場">出荷場</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 履歴リストコンテナ -->
+      <div id="history-list" class="space-y-2.5"></div>
+    </section>
+
+    <!-- ===================================== -->
+    <!-- タブ3: 資材マスタ確認・追加画面 -->
+    <!-- ===================================== -->
+    <section id="tab-master" class="hidden space-y-4">
+      <!-- 新規資材追加カード -->
+      <!-- 使用者モード時の制限案内 -->
+      <div id="master-user-lock-msg" class="hidden bg-amber-50 border border-amber-200 rounded-2xl p-4 text-center space-y-1">
+        <p class="text-sm font-bold text-amber-800">🔒 新規資材の追加は制限されています</p>
+        <p class="text-xs text-amber-700">マスタの追加・編集を行う場合は「設定」から管理者モードに切り替えてください。</p>
+      </div><form id="master-form" onsubmit="addMasterItem(event)" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+        <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+          <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>
+          </svg>
+          新規資材をマスタに追加
+        </h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <input type="text" id="m-code" required placeholder="コード (例: 4209999)" class="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <input type="text" id="m-name" required placeholder="品名" class="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <input type="text" id="m-spec" placeholder="規格（任意）" class="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <div class="flex gap-2">
+            <select id="m-unit" class="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="㎏">㎏</option>
+              <option value="m">m</option>
+              <option value="枚">枚</option>
+            </select>
+            <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-5 py-2.5 rounded-xl text-sm active:scale-95 transition whitespace-nowrap">追加</button>
+          </div>
+        </div>
+      </form>
+
+      <!-- マスタ検索 & 一覧 -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="p-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+          <h3 class="text-sm font-bold text-slate-700 whitespace-nowrap">登録済みマスタ</h3>
+          <span class="text-xs font-bold text-slate-500 whitespace-nowrap"><span id="master-count">0</span>件</span>
+        </div>
+        <div class="p-3 border-b border-slate-100">
+          <input type="text" id="master-search" oninput="renderMaster()" placeholder="コード・品名で絞り込み..." class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+        <div id="master-list" class="divide-y divide-slate-100 max-h-[60vh] overflow-y-auto"></div>
+      </div>
+    </section>
+
+  <!-- ===================================== -->
+    <!-- タブ4: 設定（権限切替）画面 -->
+    <!-- ===================================== -->
+    <section id="tab-settings" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-4">
+        <div>
+          <h2 class="text-base font-bold text-slate-800">権限モード設定</h2>
+          <p class="text-xs text-slate-500 mt-0.5">使用者モードでは資材マスタの新規追加ができません</p>
+        </div>
+
+        <!-- 現在のモード表示 -->
+        <div id="role-status-box" class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-600">現在のモード</span>
+          <span id="role-status-badge" class="text-xs font-bold px-3 py-1 rounded-full bg-slate-200 text-slate-700">使用者（制限あり）</span>
+        </div>
+
+        <!-- 管理者認証フォーム（使用者モード時に表示） -->
+        <form id="admin-login-form" onsubmit="loginAdmin(event)" class="space-y-3 pt-2 border-t border-slate-100">
+          <div>
+            <label for="admin-pass-input" class="block text-xs font-bold text-slate-600 mb-1">管理者パスワード</label>
+            <input type="password" id="admin-pass-input" inputmode="numeric" placeholder="パスワードを入力" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+          </div>
+          <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl text-sm active:scale-[0.98] transition">
+            管理者モードに切り替える
+          </button>
+        </form>
+
+        <!-- 使用者モードへ戻るボタン（管理者モード時に表示） -->
+        <div id="admin-logout-area" class="hidden pt-2 border-t border-slate-100">
+          <button type="button" onclick="logoutAdmin()" class="w-full bg-slate-700 hover:bg-slate-800 text-white font-bold py-3 rounded-xl text-sm active:scale-[0.98] transition">
+            使用者モードに戻す（ロックする）
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+<!-- 下部固定ナビゲーション & ヘッダー -->
+  <div class="fixed bottom-0 left-0 right-0 z-40 shadow-[0_-2px_10px_rgba(0,0,0,0.12)]">
+    <!-- ナビゲーションタブ（上段） -->
+    <nav class="bg-white border-t border-b border-slate-200">
+      <div class="max-w-3xl mx-auto grid grid-cols-4 h-14">
+        <button type="button" onclick="switchTab('scan')" id="nav-scan" class="flex flex-col items-center justify-center gap-0.5 text-blue-600 font-bold border-b-2 border-blue-600 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
+          </svg>
+          <span class="text-[11px]">スキャン入力</span>
+        </button>
+        <button type="button" onclick="switchTab('history')" id="nav-history" class="flex flex-col items-center justify-center gap-0.5 text-slate-500 font-medium border-b-2 border-transparent transition relative">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"></path>
+          </svg>
+          <span class="text-[11px]">棚卸し履歴</span>
+          <span id="nav-badge" class="hidden absolute top-1 right-[15%] bg-emerald-600 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full min-w-[18px] text-center">0</span>
+        </button>
+        <button type="button" onclick="switchTab('master')" id="nav-master" class="flex flex-col items-center justify-center gap-0.5 text-slate-500 font-medium border-b-2 border-transparent transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path>
+          </svg>
+          <span class="text-[11px]">資材マスタ</span>
+        </button>
+        <button type="button" onclick="switchTab('settings')" id="nav-settings" class="flex flex-col items-center justify-center gap-0.5 text-slate-500 font-medium border-b-2 border-transparent transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+          </svg>
+          <span class="text-[11px]">設定</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- ヘッダー（下段） -->
+    <header class="bg-slate-900 text-white">
+      <div class="max-w-3xl mx-auto px-4 py-2.5 flex items-center justify-between">
+        <div class="flex items-center space-x-2.5">
+          <div class="bg-blue-600 p-1.5 rounded-lg">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-base font-bold leading-tight tracking-tight">資材棚卸しスキャナー</h1>
+            <p class="text-[11px] text-slate-300">長浜工場 / オフライン保存対応</p>
+          </div>
+        </div>
+        <div class="flex items-center space-x-2">
+          <span class="bg-slate-800 border border-slate-700 text-xs px-2.5 py-1 rounded-full font-semibold">
+            本日登録: <span id="header-count" class="text-emerald-400">0</span>件
+          </span>
+        </div>
+      </div>
+    </header>
+  </div>
+
+  <!-- 編集用モーダル -->
+  <div id="edit-modal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-800">履歴データの編集</h3>
+        <button type="button" onclick="closeEditModal()" class="text-slate-400 hover:text-slate-600 p-1">✕</button>
+      </div>
+      <input type="hidden" id="edit-id">
+      <div class="space-y-3">
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <div id="edit-name" class="font-bold text-sm text-slate-800"></div>
+          <div id="edit-code" class="text-xs font-mono text-slate-500"></div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">保管場所</label>
+          <select id="edit-location" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-semibold">
+            <option value="1階包材倉庫">1階包材倉庫</option>
+            <option value="2階包材倉庫">2階包材倉庫</option>
+            <option value="2階箱詰め室">2階箱詰め室</option>
+            <option value="2階原料処理室">2階原料処理室</option>
+            <option value="自動倉庫内">自動倉庫内</option>
+            <option value="出荷場">出荷場</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">
+            <label class="block text-xs font-bold text-slate-600 mb-1">数量</label>
+            <input type="number" id="edit-qty" min="0" step="0.1" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-lg font-bold">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">単位</label>
+            <select id="edit-unit" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2 py-2.5 text-sm font-bold h-[46px]">
+              <option value="㎏">㎏</option>
+              <option value="m">m</option>
+              <option value="枚">枚</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">備考</label>
+          <input type="text" id="edit-note" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm">
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button type="button" onclick="closeEditModal()" class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold py-3 rounded-xl text-sm">キャンセル</button>
+        <button type="button" onclick="saveEdit()" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl text-sm">更新する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 汎用確認モーダル -->
+  <div id="confirm-modal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-5 space-y-4">
+      <h3 id="confirm-title" class="text-base font-bold text-slate-800">確認</h3>
+      <p id="confirm-message" class="text-sm text-slate-600"></p>
+      <div class="flex gap-2 pt-1">
+        <button type="button" onclick="closeConfirmModal()" class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold py-2.5 rounded-xl text-sm">キャンセル</button>
+        <button id="confirm-ok-btn" type="button" class="flex-1 bg-red-600 hover:bg-red-700 text-white font-bold py-2.5 rounded-xl text-sm">実行する</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =====================================
+    // 初期データ & 定数
+    // =====================================
+    const STORAGE_KEY_HISTORY = 'inventory_app_history_v1';
+    const STORAGE_KEY_MASTER = 'inventory_app_master_v2';
+    const STORAGE_KEY_STAFF = 'inventory_app_staff_v1';
+    const STORAGE_KEY_LOCATION = 'inventory_app_location_v2';
+
+    // 「棚卸清書」シート全データ（規格は一旦保留、単位はデフォルトで㎏）
+    const RAW_MASTER_TEXT = `
+1944	B15-燻製ﾊﾞﾀｰ
+1947	B15【保税】燻製ﾊﾞﾀｰ
+3291	新CK生地
+5459	ｺﾚｽﾃ98生地(HST)
+5806	Newｽﾃｨﾘｰﾉ生地(NST)
+5815	ｽﾃｨﾘｰﾉﾁｪﾀﾞｰ(SC)
+5851	新ﾓｯﾂｧﾘｰﾉ生地（MZⅡ）
+5852	ｽﾃｨﾘｰﾉﾌﾞﾛｯｸ生地
+5862	ｽﾃｨﾘｰﾉﾌﾞﾛｯｸ98（HST）ﾌﾞﾛｯｸ
+5867	ｺﾚｽﾃ98生地（HST))(新釜)
+5872	DXｺﾚｽﾃ95生地
+5873	DXｽﾃｨﾘｰﾉﾌﾞﾛｯｸ95ﾌﾞﾛｯｸ
+5895	赤色ｺｽﾄﾀﾞｳﾝｽﾃｨﾘｰﾉ生地(STR)
+5896	ｺｽﾄﾀﾞｳﾝｽﾃｨﾘｰﾉ生地(CST)(ｽﾃﾌｧﾝ釜）
+5981	脂肪分ｵﾌｽﾃｨﾘｰﾉ
+6110	ﾁｰｽﾞ&ｽﾃｨﾘｰﾉﾀﾞｲｽ生地(TSD)
+7602	TV豆乳ｼｭﾚｯﾄﾞ生地(ｼｭﾚｯﾄﾞ原木)
+7604	ﾏﾙｻﾝｱｲ豆乳ｼｭﾚｯﾄﾞ生地(ｼｭﾚｯﾄﾞ原木)
+7605	ﾏﾙｻﾝｱｲ豆乳ｽﾗｲｽ生地
+7608	TV豆乳ｽﾗｲｽ生地
+7613	(2210)植物ｳﾞｨｰｶﾞﾝ生地(ｼｭﾚｯﾄﾞ原木)
+7614	BIO-RAL豆乳生地
+8000	BPCaプレーンベビー生地
+8001	BPCa塩分カットベビー生地
+8002	BPCaカマンベビー生地
+8003	BPCaアーモンドベビー
+8004	BPCa鉄分入りベビー
+8005	(24)BPCa入りﾍﾞﾋﾞｰ明太子生地
+8006	(24)BPCa入りﾍﾞﾋﾞｰｻﾗﾐ生地
+8007	BP本わさび生地
+8505	ﾍﾞﾋﾞｰ(NBﾌﾟﾚｰﾝ)生地1701～
+8508	ﾍﾞﾋﾞｰ(NBﾌﾟﾚｰﾝ)生地(ﾘﾜｰｸ配合)
+8509	ﾍﾞﾋﾞｰ(PBﾌﾟﾚｰﾝ)生地(ﾘﾜｰｸ配合)
+8514	ﾍﾞﾋﾞｰ(BPｽﾓｰｸ)生地
+8515	ﾍﾞﾋﾞｰ(NBｽﾓｰｸ)生地(ﾘﾜｰｸ配合)
+8517	ﾍﾞﾋﾞｰ(NBｶﾏﾝﾍﾞｰﾙ)生地(ﾘﾜｰｸ配合)
+8518	ﾍﾞﾋﾞｰ(PBｶﾏﾝﾍﾞｰﾙ)生地(ﾘﾜｰｸ配合)
+8519	ﾍﾞﾋﾞｰ(鉄分強化)生地(ﾘﾜｰｸ配合)
+8528	ﾍﾞﾋﾞｰ(NBｱｰﾓﾝﾄﾞ)生地(ﾘﾜｰｸ配合)
+8529	ﾍﾞﾋﾞｰ(PBｱｰﾓﾝﾄﾞ)生地(ﾘﾜｰｸ配合)
+8539	ﾍﾞﾋﾞｰ(PBﾍﾟｯﾊﾟｰ)生地(ﾘﾜｰｸ配合)
+8546	ﾍﾞﾋﾞｰ(PBｻﾗﾐ)生地（ﾘﾜｰｸ配合）
+8547	ﾍﾞﾋﾞｰ(PBｽﾓｰｸ)生地（ﾘﾜｰｸ配合）
+8573	ﾍﾞﾋﾞｰ（PB明太子）生地
+8575	kiri(ﾚﾓﾝ&ゆず)生地
+8576	kiri(ﾋﾟｰﾁ&ﾏﾝｺﾞｰ)生地
+8577	kiriﾌﾞﾚﾝﾄﾞ(ﾌﾗﾝﾎﾞﾜｰｽﾞ&ﾊﾟｯｼｮﾝﾌﾙｰﾂ)生地
+8595	ﾍﾞﾋﾞｰ(BPわさび)生地
+8691	ﾍﾞﾋﾞｰ(ｸﾘｰﾑﾁｰｽﾞ)生地
+8708	ﾍﾞﾋﾞｰ(瀬戸内ﾚﾓﾝﾚｱﾁｰｽﾞｹｰｷ)生地
+8711	TVﾍﾞﾋﾞｰ(果肉入りﾌﾞﾙｰﾍﾞﾘｰ)生地
+8713	ﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ
+8714	ﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ
+8715	ﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ
+8717	PBﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞ鉄分入り
+8718	NBﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞｽﾓｰｸ&ｻﾗﾐ
+8719	NBﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞ明太子風味
+8721	TVﾍﾞﾋﾞｰ紅ほっぺ生地
+8722	TVﾍﾞﾋﾞｰ安納芋生地
+8724	TVﾍﾞﾋﾞｰｱｻｲｰﾗｽﾞﾍﾞﾘｰ生地
+8725	TVﾍﾞﾋﾞｰWメロン生地
+8726	TVﾍﾞﾋﾞｰしろくま生地
+8727	PPIHいちご生地
+8728	PPIH白桃生地
+8731	NST72.5%+USﾁｪﾀﾞ-27.5生地
+8732	ﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ改
+8733	ﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ改
+8734	ﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ改
+8735	BPｸﾘｰﾑ仕立て塩ﾚﾓﾝ生地
+8736	BPｸﾘｰﾑ仕立て生地
+8737	NBﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞ明太子風味(改
+8738	NBﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞｽﾓｰｸ&ｻﾗﾐ(改
+8739	ﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞ鉄分入り
+8741	TVﾍﾞﾋﾞｰずんだ生地
+8742	TVﾍﾞﾋﾞｰ紅はるか生地
+8743	kiri(ｵﾚﾝｼﾞ&いちじく)生地
+8744	CGCｸﾘｰﾑ生地
+8745	TVﾍﾞﾋﾞｰいぶりがっこ生地
+8746	COOPレモン生地
+8747	COOPりんご生地
+8748	PBﾌﾟﾚｰﾝ生地(25.10~)
+8749	PBｱｰﾓﾝﾄﾞ生地(25.10~)
+8751	PBｶﾏﾝﾍﾞｰﾙ生地(25.10~)
+8752	PB鉄分生地(25.10~)
+8753	PBｽﾓｰｸ生地(25.10~)
+8754	BPCaベビートリュフ生地
+8755	BPｸﾘｰﾑ仕立て濃厚ｵﾚﾝｼﾞ生地
+8756	kiri(ｱｻｲｰ&ｽﾄﾛﾍﾞﾘｰ)生地
+8757	BPﾍﾞﾋﾞｰｻﾞｸﾛ生地
+8758	BPﾍﾞﾋﾞｰ山ぶどう生地
+8759	生食ｽﾗｲｽﾌﾞﾚﾝﾄﾞ生地
+8761	とろけるｽﾗｲｽﾌﾞﾚﾝﾄﾞ生地
+8762	(25)ﾌﾞﾗｯｸﾍﾟｯﾊﾟｰ生地
+8763	DKひとくちﾎﾟｰｼｮﾝ生地
+8764	PB明太子生地(26.6~)
+8766	kiri(りんご&洋梨)生地
+8767	BPﾍﾞﾋﾞｰ栗生地
+8768	NBﾌﾞﾚﾝﾄﾞﾗﾑﾚｰｽﾞﾝ生地
+8769	ｽｲｰﾄｸﾘｰﾑﾁｰｽﾞﾌﾞﾚﾝﾄﾞ生地
+8771	ﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞﾌﾞﾗｯｸﾍﾟｯﾊﾟｰ生地
+8772	PBｻﾗﾐ生地(26.9~)
+8773	TV GODIVAｸﾘｰﾑ仕立てｼｮｺﾗﾌﾛﾏｰｼﾞｭ風生地
+8774	豆乳ﾍﾞﾋﾞｰﾚｱﾁｰｽﾞｹｰｷ風味生地
+8804	ｺﾚｽﾃﾍﾙｼｰｽﾗｲｽ生地
+8806	8806生地(脂肪分30%ｵﾌ)
+8808	ｺﾚｽﾃ98%ﾍﾙｼｰｽﾗｲｽ生地
+8809	(新)ｺﾚｽﾃ98%ﾍﾙｼｰｽﾗｲｽ生地
+8812	ｶﾞｰﾘｯｸｽﾗｲｽ生地
+8813	はちみつｽﾗｲｽ生地
+8814	保税SFとろけるｽﾗｲｽ生地
+8815	保税SFﾓﾂｧﾚﾗｽﾗｲｽ生地
+8816	生食ｺﾚｽﾃ98％ｽﾗｲｽ生地
+8817	ﾁｮｺｽﾗｲｽ生地
+8818	ﾄﾘｭﾌｽﾗｲｽ生地
+8821	保税ｽﾗｲｽ(台湾)生地
+8822	保税とろけるｽﾗｲｽ(台湾)生地
+8851	SSとろけるｽﾗｲｽ生地
+8856	NBﾓﾂｽﾗｲｽ生地
+8865	BPﾉｰﾏﾙ生地
+8866	BPとろける生地
+8867	NBｽﾗｲｽ生地
+8869	Rｶﾏﾝ&ﾌﾞﾙｰｽﾗｲｽ生地
+8875	ｽﾗｲｽ生地(Ca/Fe強化)
+8880	BPﾓﾂｽﾗｲｽ生地(ﾆﾁﾗｸ配合)
+8887	NBｽﾗｲｽ2号生地
+8888	NBとろけるｽﾗｲｽ2号生地
+8889	NBﾓﾂｽﾗｲｽ2号生地
+2100104	精製ﾊﾟｰﾑ油(ﾛｰﾘｰ)
+2100106	White Snow
+2100206	中性油
+2109041	ｱﾒﾘｶ産無塩ﾊﾞﾀｰ（ﾀﾞﾘｺﾞｰﾙﾄﾞ）
+2200001	ﾆｭｰｼﾞｰﾗﾝﾄﾞﾁｪﾀﾞｰ
+2200002	GTﾁｪﾀﾞｰ
+2200102	ﾆｭｰｼﾞｰﾗﾝﾄﾞｴｸﾞﾓﾝﾄ
+2200201	保税ﾆｭｰｼﾞｰﾗﾝﾄﾞﾓｯﾂｧﾚﾗ
+2200202	NZﾄﾞﾗｲｿﾙﾄｺﾞｰﾀﾞｰ(OSC)
+2200203	ﾆｭｰｼﾞｰﾗﾝﾄﾞﾌﾞﾗｲﾝｿﾙﾄｺﾞｰﾀﾞｰ
+2200205	ﾆｭｰｼﾞｰﾗﾝﾄﾞﾓｯﾂｧﾚﾗ
+2200206	ﾆｭｰｼﾞｰﾗﾝﾄﾞ低脂肪ﾁｪﾀﾞｰ
+2200207	ｱﾒﾘｶｺﾞｰﾀﾞ
+2200209	ﾆｭｰｼﾞｰﾗﾝﾄﾞｺﾞｰﾀﾞｰM
+2200403	ｵｰｽﾄﾗﾘｱﾄﾞﾗｲｿﾙﾄｺﾞｰﾀﾞｰ
+2200404	ｵｰｽﾄﾗﾘｱﾁｪﾀﾞｰ
+2200408	ﾄﾞｲﾂｽﾃｯﾍﾟﾝ
+2200410	（ｲｵﾝ用）ﾃﾞﾝﾏｰｸﾓｯﾂｧﾚﾗ
+2200416	ｵｰｽﾄﾗﾘｱ低脂肪ﾁｪﾀﾞｰ
+2200418	ｱﾒﾘｶﾎﾜｲﾄﾁｪﾀﾞｰ
+2200420	ﾄﾞｲﾂﾓﾂｧﾚﾗ
+2200421	ｱﾒﾘｶﾓｯﾂｧﾚﾗ
+2200429	冷凍USﾁｪﾀﾞｰ
+2200440	保税ﾄﾞｲﾂﾓﾂｧﾚﾗ
+2200702	ｵﾗﾝﾀﾞｽｸｴｱｰｺﾞｰﾀﾞｰ
+2200708	ｱｲﾙﾗﾝﾄﾞﾁｪﾀﾞｰ
+2200709	ｱｲﾙﾗﾝﾄﾞﾚｯﾄﾞﾁｪﾀﾞｰ
+2200710	ｱｲﾙﾗﾝﾄﾞﾄﾞﾗｲｿﾙﾄｺﾞｰﾀﾞ
+2200712	ｱｲﾙﾗﾝﾄﾞ熟成ﾁｪﾀﾞｰ
+2200718	保税ｱｲﾙﾗﾝﾄﾞﾁｪﾀﾞｰ
+2200720	保税ｱｲﾙﾗﾝﾄﾞﾄﾞﾗｲｿﾙﾄｺﾞｰﾀﾞ
+2209001	(ﾍﾞｽﾄﾌﾟﾗｲｽ用)AZﾓｯﾂｧﾚﾗ
+2209005	Nzﾚｯﾄﾞﾁｪﾀﾞｰ
+2209009	保税NzﾁｪﾀﾞｰLSF
+2209011	ﾁｪﾀﾞｰLSF（NZ)
+2209023	ｵｰｽﾄﾗﾘｱｸﾘｰﾑﾁｰｽﾞ
+2209024	ﾆｭｰｼﾞｰﾗﾝﾄﾞｸﾘｰﾑﾁｰｽﾞ(ｱﾝｶｰ1kg含む)
+2209032	(ﾍﾞｽﾄﾌﾟﾗｲｽ用)AZD/Sｺﾞｰﾀﾞ
+2209038	保税Nzｴｸﾞﾓﾝﾄ
+2209039	保税ﾆｭｰｼｰﾗﾝﾄﾞﾁｪﾀﾞｰ
+2209053	USｸﾘｰﾑﾁｰｽﾞ
+2209072	保税NzGTﾁｪﾀﾞｰ
+2209077	保税NzDS(OCS)ｺﾞｰﾀﾞ
+2209100	ｽﾄﾘﾝｸﾞﾁｰｽﾞ（ﾌﾟﾚｰﾝ）
+2209101	ｽﾄﾘﾝｸﾞﾁｰｽﾞ（ｽﾓｰｸ）
+2209102	ｲｵﾝ用ｽﾄﾘﾝｸﾞﾁｰｽﾞ（ﾌﾟﾚｰﾝ）
+2209103	ｲｵﾝ用ｽﾄﾘﾝｸﾞﾁｰｽﾞ（ｽﾓｰｸ）
+2209120	ﾋﾟｻﾞ耳ｽﾄﾘﾝｸﾞﾁｰｽﾞ（ﾌﾟﾚｰﾝ）
+2309005	異性化糖(液糖:斗缶)
+2859004	砂糖(上白糖)（20KG）
+2859008	有塩ﾊﾞﾀｰ
+2859043	森永ﾊﾞﾀｰ(ｲｵﾝ用)
+2859050	保税有塩ﾊﾞﾀｰ
+3103215	ｴﾏﾙｽﾀｰ500A
+3104319	ﾐﾙｸR3080B
+3104325	黒ﾄﾘｭﾌｵｲﾙ
+3106615	ﾌﾞﾗｯｸﾍﾟｯﾊﾟｰ390509
+3106618	冷凍濃縮ﾚﾓﾝ果汁(ｼﾁﾘｱ産)
+3106619	ﾚﾓﾝｵｲﾙOSF334
+3108222	生ｸﾘｰﾑ
+3109333	DKF160
+3109352	ｸﾞﾙﾀﾐﾝ酸ﾅﾄﾘｳﾑ(ｸﾞﾙｴｰｽ)
+3109443	ﾛｯｼｭβｶﾛﾁﾝ
+3109523	食塩
+3109574	ﾁｰｽﾞﾛｽ
+3109575	上水
+3109580	精製蜂蜜
+3109600	ﾁｰｽﾞﾌﾚｰﾊﾞｰ190478
+3109626	ｻｰﾑﾌﾛ
+3109627	ﾌﾟﾚｻｲｻｰ604
+3109628	ｶｾﾞｲﾝｶﾙｼｳﾑDI-8905
+3109629	旨みｱｯﾌﾟＷ
+3200200	ｾﾙﾛｰｽPC200
+3200208	JOHA Tnew
+3200209	SYｸﾞﾘｽﾀｰPS3S
+3200211	JOHA HBS
+3200213	JOHA PZ7
+3200214	JOHA C special
+3200220	JOHA SE または CORINO92
+3200222	NMS996
+3200230	ﾚﾝﾈｯﾄｶｾﾞｲﾝ
+3200238	ｻﾝｱｸﾃｨﾌﾞFe-12R
+3200240	ﾏｲｾﾗｶｾﾞｲﾝ(MC-80)
+3200250	ﾐﾙｸｶﾙｼｳﾑ VIT ALARMOR CA M10
+3200251	ﾐﾙｸｶﾙｼｳﾑ XtraCal(TruCal)D-7
+3200252	ﾄﾞﾗｲD3-S50T
+3200300	JOHA S230
+3203303	ﾘﾝ酸2Na
+3203304	ｽﾌﾟﾘﾝｸﾞP CP-3またはｸﾘｱｶﾞｰSC＃4
+3203305	ｽﾌﾟﾘﾝｸﾞP WO+
+3203307	NSP-HA
+3204301	ｴﾗｽﾃｨｼﾞｪﾙ1000J
+3204305	ﾚｯﾄﾞﾍﾞﾙﾍﾟｯﾊﾟｰM
+3204306	赤唐辛子S50
+3204308	赤唐辛子末S20
+3204312	ｶﾏﾝﾍﾞｰﾙﾌﾚｰﾊﾞｰ113692
+3204313	明太子調味料TB-175
+3204314	辛子明太子(ﾄﾞﾗｲ)
+3204315	明太子OS CCA-178411
+3204322	ﾙ･ｶﾝﾃﾝｳﾙﾄﾗ
+3204333	TEXTRA
+3204339	CheeseMaker CF77
+3204340	CheeseMaker CF55
+3204342	ｱｼﾞﾚｯｸｽNH
+3204343	ﾍﾞﾙﾀﾞｯﾄﾞF7
+3204344	ｾﾝﾄﾞｷｰﾌﾟGT
+3204345	ｻﾝﾐﾛｽﾄ ﾗｲﾄ
+3204347	ｹﾐｽﾀｰ200
+3204350	ｶﾏﾝﾍﾞｰﾙﾁｰｽﾞﾌﾚｰﾊﾞｰY6314
+3204360	金印わさび風味ﾊﾟｳﾀﾞｰ
+3204381	安曇野産 本ﾜｻﾋﾞ茎すりおろし
+3204383	アミコールNo.1
+3204384	サンマルト（緑）
+3204385	ナリンビッド
+3204386	酒粕パウダー
+3204387	EMC
+3204388	チーズテイスト調味料
+3204389	ﾁｰｽﾞ酵素ﾌﾟﾗｽFOX-62209
+3204390	ﾁｪﾀﾞｰﾁｰｽﾞｵｲﾙB1518
+3204391	乾燥ｻﾏｰﾄﾘｭﾌ(マイクロパウダー)
+3204392	酸化ﾁﾀﾝ
+3204393	ﾊﾞﾀｰ酵素ﾌﾟﾗｽ FOL-60383
+3204394	CIT-406
+3204398	ﾌﾟﾗﾝﾄdeﾘｯﾁｸﾘｰﾑﾃｲｽﾄ
+3204602	TUR ﾄﾞﾗｲ白ｲﾁｼﾞｸ ﾍﾟｰｽﾄ 5kg
+3205572	ﾊﾁﾐﾂﾌﾚｰﾊﾞｰY-7423
+3206810	ｱｰﾓﾝﾄﾞﾀﾞｲｽ
+3206811	ｱｰﾓﾝﾄﾞﾌﾟｰﾄﾞﾙ
+3206821	ｱｰﾓﾝﾄﾞﾌﾚｰﾊﾞｰY-5526
+3206822	ｻﾗﾐｼｰｽﾞﾆﾝｸﾞY-5571
+3206823	ｻﾗﾐﾌﾚｰﾊﾞｰY-5570
+3206825	ｱｰﾓﾝﾄﾞﾌﾚｰﾊﾞｰY-6733
+3209172	Cﾊﾟﾌﾟﾘｶ(ﾃﾞｭﾗﾌﾞﾗｲﾄｵﾚｵﾚｼﾞﾝ)
+3209331	ｺﾞｰﾀﾞFD-26247
+3209332	ｸｴﾝ酸ﾅﾄﾘｳﾑ
+3209361	ﾁｪﾀﾞｰﾁｰｽﾞﾊﾟｳﾀﾞｰCR15270
+3209365	ﾅﾁｭﾗﾙｸﾘｰﾑﾁｰｽﾞﾊﾟｳﾀﾞｰCR16281
+3209367	ｹﾞﾙｱｯﾌﾟ
+3209372	ﾌｧﾘﾈｯｸｽVA70C
+3209379	ｻﾗﾐ（ﾍﾞﾋﾞｰ用）
+3209389	ｶﾏﾝﾍﾞｰﾙﾊﾟｳﾀﾞｰ160001
+3209392	ﾘﾝ酸-水素ｶﾙｼｭｳﾑ
+3209393	MPC 480
+3209398	ｸﾘｰﾑﾌﾚｰﾊﾞｰﾊﾟｳﾀﾞｰ FL-D5161
+3209412	香味煙SF-5
+3209413	ﾁｰｽﾞｵｲﾙFL-D9036
+3209443	ｻﾝｽｲｰﾄSU-20
+3209450	ｹﾞﾙｱｯﾌﾟJ-4920
+3209501	ｸｴﾝ酸R結晶
+3209503	ｽﾀﾐｰSA
+3209519	酵調P-81
+3209521	山葵ｵｲﾙFM-2209
+3209528	伊那寒天UP-37K
+3209534	ﾎｰｽﾗﾃﾞｨｯｼｭﾊﾟｳﾀﾞｰ（西洋わさびパウダー）
+3300213	ﾄﾚﾊﾛｰｽ
+3303204	Hｸﾘｰﾐｰﾗｸﾄ
+3303205	H脱脂粉乳
+3303210	ｻｸﾗ1000
+3303218	ひよこ豆粉（ｽﾁｰﾑﾄﾞﾁｯｸﾋﾟｰﾌﾗﾜｰ）
+3305509	牛乳
+3305513	濃厚豆乳(受入しない支給）
+3305519	JOHA S90
+3305520	JOHA PZ35
+3305521	有機豆乳(ﾏﾙｻﾝｱｲ)
+3305522	ﾐﾙｸｺﾞｰﾀﾞﾁｰｽﾞﾌﾚｰﾊﾞｰY-6860
+3305523	ﾁｰｽﾞﾌﾚｰﾊﾞｰF-75690
+3305527	レモン6倍濃縮透明果汁
+3305528	レモンピール
+3305531	GSA-RA1
+3305534	ｽﾌﾟﾘﾝｶﾞﾛﾑCH7012
+3305535	牛骨ｾﾞﾗﾁﾝ（250 LB 30 ISS)
+3305539	ﾚｱﾁｰｽﾞｹｰｷﾌﾚｰﾊﾞｰY-7022
+3305540	瀬戸内ﾚﾓﾝ果汁
+3305541	MCP-G
+3305542	白樹T
+3305543	ﾍﾞｼﾞﾀﾌﾞﾙﾍﾟｰｽﾄFL-E1581
+3305544	ﾐﾙｸﾁｰｽﾞﾌﾚｰﾊﾞｰY-7017
+3305545	ROUSSELOT250 LB60（牛骨ｾﾞﾗﾁﾝ 60mesh）
+3305549	ﾗｽﾀｰｹﾞﾝFK
+3305550	RMF-1
+3305551	ｺｹﾞｯｸｽ
+3305552	UnetEL-1000
+3305555	64 ＢＸブルーベリー透明果汁
+3305556	ＢＸとちおとめ透明果汁
+3305557	選別ﾄﾞﾗｲﾌﾞﾙｰﾍﾞﾘｰ（ﾜｲﾙﾄﾞ）
+3305558	糖置換ﾄﾞﾗｲｽﾄﾛﾍﾞﾘｰ6.4ｍｍﾀﾞｲｽ
+3305559	ﾌﾞﾙｰﾍﾞﾘｰｿｰｽＣ-61
+3305560	ｽﾄﾛﾍﾞﾘｰｿｰｽＥ-899
+3305562	ﾍﾙﾊﾞｾﾙAQﾌﾟﾗｽCF-D/100
+3305563	ｱﾙﾌｫﾝｿﾏﾝｺﾞｰﾋﾟｭｰﾚBIB 20㎏
+3305564	ピーチ4倍濃縮混濁果汁
+3305565	糖置換ﾄﾞﾗｲ白桃ﾀﾞｲｽ
+3305566	ﾏﾝｺﾞｰﾌﾚｰﾊﾞｰMQ-33887
+3305567	ﾋﾟｰﾁﾌﾚｰﾊﾞｰMQ-48405
+3305568	Unet J-37
+3305569	ﾚﾓﾝﾌﾚｰﾊﾞｰM-11164
+3305570	ﾕｽﾞｵｲﾙ Y-6993
+3305571	TasteNrich Solution LF01
+3305576	ｾﾚﾝﾋﾟｱCS-01
+3305577	イナゲルAP-355MFK
+3305578	粒あん
+3305579	あんこﾌﾚｰﾊﾞｰY-7663
+3305580	ｵﾙﾌﾟﾗｽOAT-MT50
+3305581	いちごピューレ（紅ほっぺ）
+3305582	安納芋ペースト
+3305583	ｽｲｰﾄﾎﾟﾃﾄﾌﾚｰﾊﾞｰY-7584
+3305584	ラズベリーソースA91
+3305585	アサイー5倍濃縮エキス
+3305586	ﾗｽﾞﾍﾞﾘｰ透明濃縮果汁
+3305587	メロンソースA166
+3305588	青メロンピューレ
+3305589	赤メロンピューレ
+3305590	ドライパインダイス
+3305591	ｵﾚﾝｼﾞﾋﾟｰﾙﾀﾞｲｽ
+3305592	練乳ﾌﾚｰﾊﾞｰY7826
+3305593	ﾊﾟｯｼｮﾝﾌﾙｰﾂ3倍濃縮混濁果汁
+3305594	冷凍ﾌﾗﾝﾎﾞﾜｰｽﾞﾋﾟｭｰﾚ（J) 
+3305595	US産クランベリー〈STC〉(ｿﾌﾄ＆ﾓｲｽﾄ)
+3305596	ラズベリーフレーバーMQ57406
+3305597	ﾊﾟｯｼｮﾝﾌﾙｰﾂﾌﾚｰﾊﾞｰK80805-NL
+3305598	ストロベリー濃縮透明果汁
+3305599	いちご加熱ピューレ
+3305600	ピーチピューレ
+3305601	ピーチフレーバーY7801
+3305602	発酵ｸﾚﾏﾌｧｲﾝ
+3305603	ｿｰｽ・ｵ・瀬戸内レモン
+3305604	ハイポリフェノールカカオ72
+3305605	ﾁｮｺﾚｰﾄﾌﾚｰﾊﾞｰR5839
+3305606	牛皮ｾﾞﾗﾁﾝ（250 LB 8 ISS)
+3305607	ﾎﾟﾜﾛﾝ冷凍ﾋﾟｭｰﾚｸﾚﾓﾝﾃｨｰﾇｺﾙｼｶ
+3305608	糖漬けオレンジピール
+3305609	ｲﾁｼﾞｸﾌﾚｰﾊﾞｰMQ59566
+3305610	オレンジフレーバーM11163
+3305611	ｵﾚﾝｼﾞｵｲﾙY7629
+3305612	ずんだあん
+3305613	ずんだフレーバーY8005
+3305614	さつまいもペースト
+3305615	いぶりがっこ みじん切り
+3305616	UnetFC-1111
+3305617	冷凍レモンダイス3㎜
+3305618	50 ＢＸりんご透明果汁中国産
+3305619	りんごピューレ国産
+3305620	アップルフレーバーY7628
+3305621	ｵﾚﾝｼﾞｿｰｽD-675
+3305622	ｵﾚﾝｼﾞ混濁濃縮果汁
+3305623	BS-MSO
+3305624	八丁味噌ﾊﾟｳﾀﾞｰ
+3305625	発酵ﾊﾟｳﾀﾞｰふかみ
+3305626	Adamanceｽﾄﾛﾍﾞﾘｰﾋﾟｭｰﾚ
+3305627	加糖ﾋﾟｭｰﾚ・ｱｻｲｰ
+3305628	ｽﾄﾛﾍﾞﾘｰﾌﾚｰﾊﾞｰQ90796
+3305629	ｱｻｲｰﾌﾚｰﾊﾞｰMQ64009
+3305630	ﾌﾞﾗｯｸｷｬﾛｯﾄ 40-06-01
+3305631	mukulacto
+3305632	MFpH調整剤MIX#1
+3305633	ﾁｰｽﾞ酵素ﾌﾟﾗｽFOJ-63356
+3305634	山ぶどうｿｰｽNo794
+3305635	山ぶどう果汁
+3305636	ｻﾞｸﾛｿｰｽJ-809
+3305637	台湾産ｻﾞｸﾛ透明濃縮果汁
+3305638	糖置換ﾄﾞﾗｲｱｯﾌﾟﾙﾀﾞｲｽ9.6mm
+3305639	ｱｯﾌﾟﾙ4倍濃縮混濁果汁
+3305670	FZNﾎﾟﾜｰﾙﾋﾟｭｰﾚ
+3305671	ｱｯﾌﾟﾙﾌﾚｰﾊﾞｰMQ-18960
+3305672	ﾗﾌﾗﾝｽﾌﾚｰﾊﾞｰMQ-59563
+3305673	笠間の栗ﾍﾟｰｽﾄ(無糖)
+3305674	栗ﾌﾚｰﾊﾞｰY-8213
+3305675	C PloarTex 06748
+3305676	ﾗﾑﾚｰｽﾞﾝ(SP)
+3305677	ﾗﾑﾚｰｽﾞﾝF KTS-0720
+3305678	LacPa
+3305679	ﾕﾆｶﾞﾑSC-0001
+3305680	ﾀﾗｶﾞﾑ
+3305681	SENDID Specialty Pectin
+3305682	ｹﾞﾙﾌﾟﾛOS-28
+3305683	ﾍﾟﾉﾝPKW
+3305684	Custom Fiber BF500
+3305685	ﾘｶﾋﾞｰFG50
+3305686	伊那寒天Up-16
+3305688	Nﾁｰｽﾞ BA CCA-495465 
+3305689	ﾚﾓﾝﾌﾚｰﾊﾞｰRA5701
+3305690	ｸﾘｰﾑﾁｰｽﾞﾌﾚｰﾊﾞｰT-30054
+3305691	ﾑｻｼﾉ乳酸50
+3305693	おいしい無調整豆乳BIB 10kg
+3305694	ｱｲｿﾏｯｸｽ-10
+3305695	ｶｶｵﾏｽA
+3305696	ﾚ ｾﾚｸｼｵﾝCT
+3306007	ﾊﾞﾀｰﾐﾙｸﾊﾟｳﾀﾞｰ
+3307077	てらす100
+3307080	ﾋﾟｭｱﾊﾞﾆﾗｴｯｾﾙFL-3609
+3400014	生おろしﾆﾝﾆｸ
+3612003	ﾊﾟｰﾑ油ｶﾛﾃﾝ30%ｵｲﾙ
+3612043	ｺﾝﾌﾞｴｷｽA
+3612057	ﾄﾘｭﾌFY-7054
+3819447	加糖練乳（全脂練乳）
+3837403	ｶﾞｰﾘｯｸ粗引き
+3837404	ﾊﾟｾﾘｸﾞﾗﾆｭｰﾙ(ﾁｯﾌﾟ含)
+3837405	ｶﾞｰﾘｯｸｵｲﾙAPT
+3837503	ﾎﾀﾃEXP TC-F2
+3850001	ｽﾓｰｸﾘﾝｺﾞﾁｯﾌﾟ(3-6mm)
+3850002	ﾋﾟｰﾄｽﾓｰｸﾊﾟｳﾀﾞｰ
+4100921	ﾎﾟﾝﾄﾞ用ﾋﾓ
+4100926	ﾐﾙｸを食べる乳酪ﾊﾞﾀｰ有塩 450gAL
+4100936	ｺｽﾄｺ ﾐﾙｸを食べる乳酪ﾊﾞﾀｰ450g 巻取
+4101012	PPﾊﾞﾝﾄﾞ黄色
+4101020	ロックＯＰＰテープ 60μ×36ｍｍ×1000ｍ
+4101555	ﾐﾙｸを食べる乳酪ﾊﾞﾀｰ100gPC
+4101970	38x100ﾀﾌﾗｲﾄﾃｰﾌﾟ透明
+4103301	無地日付ｼｰﾙ
+4200001	ﾊﾞｰｺｰﾄﾞPCﾗﾍﾞﾙ(黄色)
+4200008	防湿ﾗｲﾅｰ1kgPC(共通PC)
+4200009	共通200g24袋PC
+4200010	共通300gPC
+4200011	共通200gPC
+4200012	共通350gPC
+4200013	共通300g24袋PC
+4200014	共通400gPC
+4200015	共通150g20袋PC
+4200016	冷凍共通PC1㎏
+4200025	共通150g24袋PC
+4200046	ｽﾃｨﾘｰﾉ無地ﾄｯﾌﾟ材ﾌｨﾙﾑ
+4200047	ｽﾃｨﾘｰﾉ無地ﾎﾞﾄﾑ材ﾌｨﾙﾑ
+4200050	かけるちーず500gPC
+4200055	ｽﾃｨﾘｰﾉﾌﾞﾛｯｸ（HST） 外箱
+4200056	ｽﾃｨﾘｰﾉﾌﾞﾛｯｸ（DX）外箱
+4200330	ﾏﾑﾍﾙｼｰ300g+50g増量 巻取
+4200335	PPIHﾍﾙｼｰｼｭﾚｯﾄﾞ300g巻取
+4200336	ﾍﾞｲｼｱﾍﾙｼｰｼｭﾚｯﾄﾞ300g 巻取
+4200337	バロー340g?20gPC
+4200339	カネスエヘルシーシュレッド300gPC
+4200340	AWとろけるブレンド300g巻取
+4200341	AW150g巻取
+4200342	ウオロクヘルシー300g巻取
+4200345	MCC(MO)ｺﾚｽﾃ98％ｵﾌｼｭﾚｯﾄﾞ200g 巻取
+4200346	CGCとろけるチーズブレンド250g 巻取
+4200347	カワチヘルシーミックス400g巻取
+4200348	Dかける200g巻取
+4200349	MiiLとろける500ｇPC
+4200350	MiiL500g巻取
+4200353	ﾏﾐｰﾏｰﾄとろける380g巻取
+4200356	YOKﾍﾙｼｰｼｭﾚｯﾄﾞ250g 巻取
+4200357	DMかけるﾁｰｽﾞﾌﾞﾚﾝﾄﾞ220g
+4200358	ﾔｸﾞﾁとろーりｼｭﾚｯﾄﾞﾁｰｽﾞﾐｯｸｽ1kg巻取
+4200369	カネスエヘルシーシュレッド300g巻取
+4200370	Aﾐｯｸｽﾁｰｽﾞ180g巻取
+4200373	ｺﾚｽﾃﾛｰﾙ98％ｵﾌｼｭﾚｯﾄﾞ300g 巻取
+4200374	ｺﾚｽﾃﾛｰﾙ98％ｵﾌｼｭﾚｯﾄﾞ200g 巻取
+4200375	とろ～りｺﾞｰﾀﾞﾁｰｽﾞﾌﾞﾚﾝﾄﾞ300g 巻取
+4200376	とろ～りｺﾞｰﾀﾞﾁｰｽﾞﾌﾞﾚﾝﾄﾞ200g 巻取
+4200377	Sとろけるﾁｰｽﾞﾌﾞﾚﾝﾄﾞ260g 巻取
+4200380	ｲｰｽﾄﾋﾞｰのびるﾐｯｸｽｼｭﾚｯﾄﾞ1kg 外箱
+4200384	ｲｰｽﾄ-ﾋﾞｰのびるﾐｯｸｽｼｭﾚｯﾄﾞ1kg 巻取
+4200388	バローｼｭﾚｯﾄﾞ340g+20g巻取
+4200389	Aとろーりやわらかミックス250g
+4200390	Tとろけるやわらか250g 巻取
+4200393	ﾕﾆｰﾓﾂﾐｯｸｽﾁｰｽﾞ180g 外箱
+4200394	ﾕﾆｰﾓﾂﾐｯｸｽﾁｰｽﾞ180g 巻取
+4200395	HWとろけるシュレッド180g 巻取
+4200397	Sかけるﾁｰｽﾞﾌﾞﾚﾝﾄﾞ180巻取
+4200424	1kg冷凍共通(FM)巻取
+4200428	Dﾍﾙｼｰ350g巻取
+4200429	Dﾍﾙｼｰ200g巻取
+4200448	Fresh Tableｼｭﾚｯﾄﾞ240g 巻取
+4200458	ﾛﾁﾞｬｰｽとろけるﾍﾙｼｰｼｭﾚｯﾄﾞ300g 巻取
+4200462	SKコレステロール95％ヘルシー300g巻取
+4200463	神戸物産ﾍﾙｼｰｼｭﾚｯﾄﾞ300g巻取
+4200464	JFDAレッドチェダー500g巻取
+4200465	1kg冷凍共通巻取（カロテン色素）
+4200468	Tかけるﾓｯﾂァﾗ500g巻取
+4200469	Tかけるﾓｯﾂァﾗ500g 外箱
+4200470	JFDAﾚｯﾄﾞﾁｪﾀﾞｰ500g 外箱
+4200475	ｽﾀｲﾙﾜﾝ脂肪分30%ｵﾌ170g 外箱
+4200478	かけるﾖｰﾛﾋﾟｱﾝﾁｰｽﾞ200g 巻取
+4200479	KANTOｼｭﾚｯﾄﾞﾁｰｽﾞ1kg 巻取
+4200480	ABｺﾚｽﾃﾛｰﾙ95%ｵﾌﾍﾙｼｰｼｭﾚｯﾄﾞ300g 巻取
+4200482	かけるﾁｰｽﾞﾌﾞﾚﾝﾄﾞ500g 巻取
+4200483	かけるﾁｰｽﾞﾌﾞﾚﾝﾄﾞ220g 巻取
+4200484	のび～るﾓｯﾂｱﾚﾗﾁｰｽﾞﾌﾞﾚﾝﾄﾞ1kg 巻取
+4200485	のび～るﾓｯﾂｱﾚﾗﾁｰｽﾞﾌﾞﾚﾝﾄﾞ300g 巻取
+4200486	かけるﾁｰｽﾞﾌﾞﾚﾝﾄﾞ500g 外箱
+4200492	Vﾏｰｸﾅﾁｭﾃﾞｲｽﾞﾍﾙｼｰｼｭﾚｯﾄﾞ300g 巻取
+4200493	AHﾍﾙｼｰｼｭﾚｯﾄﾞ150g 巻取
+4200499	YBｺﾚｽﾃﾛｰﾙﾍﾙｼｰｼｭﾚｯﾄﾞ320g 巻取
+4200565	かけるちーず500g巻取
+4200567	AL500g巻取
+4200568	日本食研ﾓﾂ巻取
+4200569	日本食研ﾓﾂ1㎏PC
+4200570	AL500gPC
+4200571	KWﾓﾂ1㎏巻取
+4200573	TUとろけるﾐｯｸｽｼｭﾚｯﾄﾞ1㎏ 巻取
+4200585	WMﾍﾙｼｰｼｭﾚｯﾄﾞ300g 巻取
+4200620	ﾐﾙｸを食べるｱﾒﾘｶ1kg巻取
+4201403	CK800巻取
+4201404	CK800箱ﾌﾀ
+4201405	CK800ﾄﾚｰ
+4201406	CK800 PC(長浜)
+4201425	吉田8kg 袋
+4201620	ｵｻﾞﾑ350g巻取
+4201621	ｵｻﾞﾑ350gPC
+4201651	杏林堂280g巻取
+4201699	八ヶ岳400g巻取
+4201700	八ヶ岳400gPC
+4201718	(22)旭食品240g 巻取
+4201759	(新)ﾃﾞｲﾘｰ東北180g巻取
+4201774	(新)ﾏｯｸｽﾊﾞﾘｭ東北160g巻取
+4201820	ALとろけるﾐｯｸｽ300g巻取
+4201826	ｶﾜﾁﾍﾙｼｰﾐｯｸｽ200g巻取り
+4201954	DMﾍﾙｼｰ200g巻取
+4202182	ﾊﾞﾛｰ340g巻取(2017.11～)
+4202183	ﾊﾞﾛｰ340gPC(17.11～)
+4202213	ﾏﾑﾍﾙｼｰ300g巻取
+4202228	MMｺﾚｽﾃ300g巻取
+4202260	SD300g巻取
+4202296	ﾛﾋﾟｱ300g巻取
+4202320	MTｺﾚｽﾃ95%ｵﾌ300g 巻取
+4202337	ﾏﾑ1kg巻取
+4202338	S170g巻取
+4202339	NRHとろける300g巻取
+4202361	TV豆乳とｺｺﾅｯﾂｵｲﾙでつくったｼｭﾚｯﾄﾞ200gPC
+4202383	(2301)ﾏﾙｻﾝｱｲ豆乳ｼｭﾚｯﾄﾞ200g巻取
+4202384	ﾏﾙｻﾝｱｲ豆乳ｼｭﾚｯﾄﾞ200gPC
+4202443	TV豆乳とｺｺﾅｯﾂｵｲﾙでつくったｼｭﾚｯﾄﾞ200g巻取
+4202537	(2210)私のｳﾞｨｰｶﾞﾝ植物ｼｭﾚｯﾄﾞ200g巻取
+4202538	(2210)私のｳﾞｨｰｶﾞﾝ植物ｼｭﾚｯﾄﾞ200gPC
+4202654	ﾗｳﾞｨｾｰﾇｺﾚ98%ｵﾌ400g巻取
+4202655	ﾗｳﾞｨｾｰﾇｺﾚ98%ｵﾌ400gPC
+4202821	日本食研ﾓﾂ巻取(26.06～泉)
+4203025	ｾﾛﾊﾝﾃｰﾌﾟ18×35(元ﾚﾝｼﾞ用）
+4203083	ＳＴ封緘シール34mm×77mm
+4205010	DKﾍﾞﾋﾞｰﾌﾟﾚｰﾝ中箱
+4205011	DKﾍﾞﾋﾞｰｽﾓｰｸ中箱
+4205012	DKﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ中箱
+4205013	DKﾍﾞﾋﾞｰBﾍﾟｯﾊﾟｰ中箱
+4205024	BP(TV)ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ中箱
+4205034	DKﾍﾞﾋﾞｰｶﾏﾝ中箱
+4205035	SGﾍﾞﾋﾞｰﾌﾟﾚｰﾝ中箱
+4205036	SGﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ中箱
+4205037	SGﾍﾞﾋﾞｰｶﾏﾝ中箱
+4205038	SPﾍﾞﾋﾞｰﾌﾟﾚｰﾝ中箱
+4205039	SPﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ中箱
+4205040	SPﾍﾞﾋﾞｰｶﾏﾝ中箱
+4205041	SPﾍﾞﾋﾞｰFe強化中箱
+4205042	SPﾍﾞﾋﾞｰｻﾗﾐ中箱
+4205056	DMﾓﾘﾍﾞﾋﾞｰﾌﾟﾚｰﾝ中箱
+4205057	DMﾓﾘﾍﾞﾋﾞｰﾍﾟｯﾊﾟｰ中箱
+4205058	DMﾓﾘﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ中箱
+4205059	DMﾓﾘﾍﾞﾋﾞｰｶﾏﾝ中箱
+4205080	BP(TV)ﾍﾞﾋﾞｰﾌﾟﾚｰﾝ中箱
+4205081	BP(TV)ﾍﾞﾋﾞｰｶﾏﾝ中箱
+4205082	BP(TV)ﾍﾞﾋﾞｰ塩分25%ｶｯﾄ中箱
+4205091	BP(TV)ﾍﾞﾋﾞｰ ｽﾓｰｸ中箱
+4205092	BP(TV)ﾍﾞﾋﾞｰ鉄分強化中箱
+4205093	SGﾍﾞﾋﾞｰﾍﾟｯﾊﾟｰ中箱
+4205094	SGﾍﾞﾋﾞｰ鉄分強化中箱
+4205099	BPﾍﾞﾋﾞｰわさび中箱
+4205103	ﾍﾞﾋﾞｰｶｰﾄﾝ共通PC
+4205104	ﾍﾞﾋﾞｰ(13.5g)6中箱用共通PC
+4205105	ﾍﾞﾋﾞｰ(13.5g)8中箱用共通PC
+4205106	ﾍﾞﾋﾞｰ(13.5g)3中箱用共通PC
+4205107	Kiriﾍﾞﾋﾞｰ３個入り用共通PC
+4205108	ﾍﾞﾋﾞｰ(13.5g)4中箱用共通PC
+4205204	Fﾌﾚｽｺﾍﾞﾋﾞｰﾌﾟﾚｰﾝ中箱
+4205205	Fﾌﾚｽｺﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ中箱
+4205207	Fﾌﾚｽｺﾍﾞﾋﾞｰｶﾏﾝ中箱
+4205208	FT ﾍﾞﾋﾞｰﾌﾟﾚｰﾝ中箱
+4205209	FT ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ中箱
+4205210	FT ﾍﾞﾋﾞｰｶﾏﾝ中箱
+4205212	Vﾏｰｸ ﾍﾞﾋﾞｰﾌﾟﾚｰﾝ中箱
+4205213	Vﾏｰｸ ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ中箱
+4205214	Vﾏｰｸ ﾍﾞﾋﾞｰｶﾏﾝ中箱
+4205231	DMﾍﾞﾋﾞｰ鉄分強化中箱
+4205240	ﾌﾚｽｺﾍﾞﾋﾞｰｽﾓｰｸ中箱
+4205242	SD白いﾍﾞﾋﾞｰｸﾘｰﾑ中箱
+4205243	HO阪急ﾍﾞﾋﾞｰﾌﾟﾚｰﾝ中箱
+4205244	HO阪急ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ中箱
+4205245	HO阪急ﾍﾞﾋﾞｰｶﾏﾝﾍﾞｰﾙ中箱
+4205248	DKﾍﾞﾋﾞｰ鉄分中箱
+4205249	DKﾍﾞﾋﾞｰ明太子中箱
+4205254	13.5ｇNBﾍﾞﾋﾞｰ(ﾌﾟﾚｰﾝ)中箱
+4205255	13.5ｇNBﾍﾞﾋﾞｰ(ｱｰﾓﾝﾄﾞ)中箱
+4205256	13.5ｇNBﾍﾞﾋﾞｰ(ｶﾏﾝ)中箱
+4205260	FT ﾍﾞﾋﾞｰ鉄分中箱
+4205264	中箱 (新)ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ
+4205265	中箱 新ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ
+4205267	中箱 新ﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞ ｶﾏﾝﾍﾞｰﾙ
+4205301	BP瀬戸内ﾍﾞﾋﾞｰﾚｱﾁｰｽﾞ中箱
+4205302	BPﾍﾞﾋﾞｰストロベリー中箱
+4205303	BPﾍﾞﾋﾞｰﾌﾞﾙｰﾍﾞﾘｰ中箱
+4205305	FreshTableﾍﾞﾋﾞｰ明太子中箱
+4205307	Kﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞ中箱
+4205308	NBﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｽﾓｰｸｻﾗﾐ中箱
+4205309	NBﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞ明太子風味中箱
+4205310	BPCa入りﾍﾞﾋﾞｰ明太子風味中箱
+4205311	BPﾍﾞﾋﾞｰ安納芋中箱
+4205312	BPﾍﾞﾋﾞｰあんこ中箱
+4205313	BPCa入りﾍﾞﾋﾞｰサラミ入り中箱
+4205314	BPﾍﾞﾋﾞｰｱｻｲｰﾗｽﾞﾍﾞﾘｰ中箱
+4205315	BPﾍﾞﾋﾞｰWメロン中箱
+4205316	BPﾍﾞﾋﾞｰしろくま中箱
+4205317	Vﾏｰｸﾍﾞﾋﾞｰ鉄分強化中箱
+4205319	kiri3個ベビー中箱
+4205320	中箱 日流ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ
+4205321	中箱 日流ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ
+4205322	中箱 日流ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ
+4205323	中箱 日流ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞ鉄分
+4205324	中箱 BP本わさび
+4205325	中箱 PPIHいちご54g
+4205326	中箱 PPIH白桃54g
+4205327	中箱 BPいぶりがっこ
+4205328	中箱 BPずんだ
+4205329	中箱 紅はるか
+4205330	kiri3個ﾍﾞﾋﾞｰﾌﾗﾝﾎﾞﾜｰｽﾞﾊﾟｯｼｮﾝﾌﾙｰﾂ中箱
+4205331	A＆ﾍﾞﾋﾞｰﾌﾟﾚｰﾝ中箱
+4205332	A＆ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ中箱
+4205333	A＆ﾍﾞﾋﾞｰｶﾏﾝﾍﾞｰﾙ中箱
+4205334	A＆ﾍﾞﾋﾞｰ鉄分中箱
+4205335	A&ﾍﾞﾋﾞｰｽﾓｰｸ中箱
+4205336	BPCa入りﾍﾞﾋﾞｰﾄﾘｭﾌ中箱
+4205337	神戸物産ﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ中箱
+4205338	神戸物産ﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ中箱
+4205339	神戸物産ﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ中箱
+4205340	中箱 Dﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ
+4205341	中箱 Dﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ
+4205342	中箱 Dﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ
+4205343	中箱 Dﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞ鉄分
+4205344	中箱 BPｸﾘｰﾑ仕立て濃厚ｵﾚﾝｼﾞ
+4205345	BPﾍﾞﾋﾞｰｻﾞｸﾛ中箱
+4205346	BPﾍﾞﾋﾞｰ山ぶどう中箱
+4205347	TRﾍﾞﾋﾞｰﾌﾟﾚｰﾝ中箱
+4205348	TRﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ中箱
+4205349	TRﾍﾞﾋﾞｰｶﾏﾝﾍﾞｰﾙ中箱
+4205350	TRﾍﾞﾋﾞｰ鉄分中箱
+4205351	BPﾍﾞﾋﾞｰ栗中箱
+4205352	中箱 ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾗﾑﾚｰｽﾞﾝ
+4205353	中箱 ｽｲｰﾄｸﾘｰﾑﾁｰｽﾞﾌﾞﾚﾝﾄﾞ
+4205354	中箱 ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾞﾗｯｸﾍﾟｯﾊﾟｰ
+4205355	中箱 CGCﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ
+4205356	CGCﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ中箱
+4205357	中箱 CGCﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ
+4205358	神戸物産ﾌﾞﾚﾝﾄﾞﾌﾞﾗｯｸﾍﾟｯﾊﾟｰ中箱
+4205359	神戸物産ﾌﾞﾚﾝﾄﾞｽﾓｰｸ&ｻﾗﾐ中箱
+4205360	神戸物産ﾌﾞﾚﾝﾄﾞ明太子風味中箱
+4206000	ﾍﾞﾋﾞｰﾁｰｽﾞ用ﾘｯﾄｱﾙﾐ
+4206001	ﾍﾞﾋﾞｰﾁｰｽﾞ用ｼｪﾙｱﾙﾐ
+4206002	ﾍﾞﾋﾞｰﾁｰｽﾞ用ｶｯﾄﾃｰﾌﾟ
+4206005	DKﾍﾞﾋﾞｰ用ﾋﾟﾛｰ巻取
+4206006	ﾍﾞﾋﾞｰ縦型無地巻取104巾(光電管1色)
+4206009	TVﾍﾞﾋﾞｰ用ﾋﾟﾛｰ巻取104巾
+4206011	SPﾍﾞﾋﾞｰ用ﾋﾟﾛｰ巻取104巾
+4206036	4個入NBﾍﾞﾋﾞｰ(ﾌﾟﾚｰﾝ)巻取
+4206038	4個入NBﾍﾞﾋﾞｰ(ｱｰﾓﾝﾄﾞ)巻取
+4206041	4個入NBﾍﾞﾋﾞｰ(ｶﾏﾝ)巻取
+4206053	DMﾍﾞﾋﾞｰ共通巻取
+4206066	SD白いﾍﾞﾋﾞｰｸﾘｰﾑ巻取
+4206079	巻取 kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ﾚﾓﾝ&ゆず)
+4206080	巻取 kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ﾋﾟｰﾁ&ﾏﾝｺﾞｰ)
+4206081	巻取kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ﾌﾗﾝﾎﾞﾜｰｽﾞﾊﾟｯｼｮﾝﾌﾙｰﾂ)
+4206082	巻取COOPレモン(旧BP塩ﾚﾓﾝ）
+4206083	巻取kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ｵﾚﾝｼﾞｲﾁｼﾞｸ)
+4206084	巻取 CGCひとくちｸﾘｰﾑ
+4206085	巻取COOPりんご
+4206086	巻取kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ｱｻｲｰｽﾄﾛﾍﾞﾘｰ)
+4206087	ｼｪﾙｱﾙﾐ BPｸﾘｰﾑ仕立て濃厚ｵﾚﾝｼﾞ
+4206088	巻取DKひとくちﾎﾟｰｼｮﾝ24P
+4206089	巻取kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(りんご&洋梨）
+4206090	ｼｪﾙｱﾙﾐ TV GODIVAｸﾘｰﾑ仕立てｼｮｺﾗﾌﾛﾏｰｼﾞｭ
+4206091	巻取 豆乳ﾍﾞﾋﾞｰﾚｱﾁｰｽﾞｹｰｷ風味6P
+4206100	TVﾍﾞﾋﾞｰ用ﾋﾟﾛｰ巻取 13.5ｇ
+4206101	BP瀬戸内ﾚｱﾁｰｽﾞﾍﾞﾋﾞｰ用ﾋﾟﾛｰ巻取104巾
+4206102	BPストロベリーﾍﾞﾋﾞｰ用ﾋﾟﾛｰ巻取104巾
+4206103	BPﾌﾞﾙｰﾍﾞﾘｰﾍﾞﾋﾞｰ用ﾋﾟﾛｰ巻取104巾
+4206106	BP安納芋ﾍﾞﾋﾞｰ用ﾋﾟﾛｰ巻取146巾
+4206107	BPあんこﾍﾞﾋﾞｰ用ﾋﾟﾛｰ巻取146巾
+4206108	BPｱｻｲｰﾗｽﾞﾍﾞﾘｰﾍﾞﾋﾞｰ用ﾋﾟﾛｰ巻取146巾
+4206109	BPWメロンﾍﾞﾋﾞｰ用ﾋﾟﾛｰ巻取146巾
+4206110	BPしろくまﾍﾞﾋﾞｰ用ﾋﾟﾛｰ巻取146巾
+4206111	kiri3個ベビー外装巻取
+4206112	巻取 PPIHいちご54g
+4206113	巻取 PPIH白桃54g
+4206114	巻取 BPいぶりがっこ54g
+4206115	巻取 BPずんだ54g
+4206116	巻取 BP紅はるか54g
+4206117	kiri3P外装巻取ﾌﾗﾝﾎﾞﾜｰｽﾞﾊﾟｯｼｮﾝﾌﾙｰﾂ
+4206118	BPCa入りﾍﾞﾋﾞｰﾄﾘｭﾌ外装巻取
+4206119	BPﾍﾞﾋﾞｰｻﾞｸﾛ外装巻取
+4206120	BPﾍﾞﾋﾞｰ山ぶどう外装巻取
+4206121	BPﾍﾞﾋﾞ-栗外装巻取
+4207000	BP(TV)ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞPC
+4207016	BP(TV)ﾍﾞﾋﾞｰﾌﾟﾚｰﾝPC
+4207017	BP(TV)ﾍﾞﾋﾞｰｶﾏﾝPC
+4207019	BPﾍﾞﾋﾞｰ塩分25％ｶｯﾄPC
+4207022	BP(TV)ﾍﾞﾋﾞｰFe強化PC
+4207023	BP(TV)ﾍﾞﾋﾞｰｽﾓｰｸPC
+4207025	BPﾍﾞﾋﾞｰわさびPC
+4207036	BPﾍﾞﾋﾞｰﾌﾞﾙｰﾍﾞﾘｰ54g PC
+4207037	BPﾍﾞﾋﾞｰストロベリーPC54g
+4207038	BPﾍﾞﾋﾞｰ瀬戸内ﾚﾓﾝﾚｱﾁｰｽﾞｹｰｷPC54g
+4207040	kiriレモン＆ゆず PC
+4207041	kiriピーチ＆マンゴー PC
+4207043	BPﾍﾞﾋﾞｰ安納芋54g PC
+4207044	(24)BPﾍﾞﾋﾞｰ明太子54g PC
+4207045	(24)BPﾍﾞﾋﾞｰサラミ54g PC
+4207047	kiriピーチ＆マンゴー ディスプレイBOX
+4207048	(24)BPﾍﾞﾋﾞｰｱｻｲｰﾗｽﾞﾍﾞﾘｰ54g PC
+4207049	(24)BPﾍﾞﾋﾞｰWメロン54g PC
+4207050	(24)BPﾍﾞﾋﾞｰしろくま54g PC
+4207051	kiriﾌﾗﾝﾎﾞﾜｰｽﾞ＆ﾊﾟｯｼｮﾝﾌﾙｰﾂﾃﾞｨｽﾌﾟﾚｲBOX
+4207052	kiriﾌﾗﾝﾎﾞﾜｰｽﾞ＆ﾊﾟｯｼｮﾝﾌﾙｰﾂ PC
+4207053	BPﾍﾞﾋﾞｰ本わさび54g PC
+4207054	BPﾍﾞﾋﾞｰｸﾘｰﾑ仕立て塩ﾚﾓﾝPC
+4207055	BPﾍﾞﾋﾞｰｸﾘｰﾑ仕立てPC
+4207056	kiriｵﾚﾝｼﾞ＆ｲﾁｼﾞｸ PC
+4207057	BPﾍﾞﾋﾞｰいぶりがっこ54g PC
+4207058	BPﾍﾞﾋﾞｰずんだ54g PC
+4207059	BPﾍﾞﾋﾞｰ紅はるか54g PC
+4207060	COOPレモンPC
+4207061	COOPりんごPC
+4207062	kiriｵﾚﾝｼﾞ＆いちじくﾃﾞｨｽﾌﾟﾚｲBOX
+4207064	BPCa入りﾍﾞﾋﾞｰﾄﾘｭﾌPC
+4207065	PC BPｸﾘｰﾑ仕立て濃厚ｵﾚﾝｼﾞ
+4207066	kiriｱｻｲｰ＆ｽﾄﾛﾍﾞﾘｰPC
+4207067	kiriｱｻｲｰ＆ｽﾄﾛﾍﾞﾘｰﾃﾞｨｽﾌﾟﾚｲBOX
+4207068	BPﾍﾞﾋﾞｰｻﾞｸﾛ54g PC
+4207069	BPﾍﾞﾋﾞｰ山ぶどう54g PC
+4207070	外箱DKひとくちﾎﾟｰｼｮﾝ24P
+4207071	kiriりんご＆洋梨PC
+4207072	kiriりんご＆洋梨ﾃﾞｨｽﾌﾟﾚｲBOX
+4207073	PC TV GODIVAｸﾘｰﾑ仕立てｼｮｺﾗﾌﾛﾏｰｼﾞｭ
+4207100	BPﾍﾞﾋﾞｰ用共通PC
+4208107	DKﾍﾞﾋﾞｰﾌﾟﾚｰﾝ個装ﾗﾍﾞﾙ
+4208108	DKﾍﾞﾋﾞｰｽﾓｰｸ個装ﾗﾍﾞﾙ
+4208109	DKﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ個装ﾗﾍﾞﾙ
+4208110	DKﾍﾞﾋﾞｰBﾍﾟｯﾊﾟｰ個装ﾗﾍﾞﾙ
+4208121	BP(TV)ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞﾗﾍﾞﾙ
+4208131	DKﾍﾞﾋﾞｰｶﾏﾝ個装ﾗﾍﾞﾙ
+4208132	SGﾍﾞﾋﾞｰﾌﾟﾚｰﾝ個装ﾗﾍﾞﾙ
+4208133	SGﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ個装ﾗﾍﾞﾙ
+4208134	SGﾍﾞﾋﾞｰｶﾏﾝ個装ﾗﾍﾞﾙ
+4208135	SPﾍﾞﾋﾞｰﾌﾟﾚｰﾝ個装ﾗﾍﾞﾙ
+4208136	SPﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ個装ﾗﾍﾞﾙ
+4208137	SPﾍﾞﾋﾞｰｶﾏﾝ個装ﾗﾍﾞﾙ
+4208138	SPﾍﾞﾋﾞｰFe強化個装ﾗﾍﾞﾙ
+4208139	SPﾍﾞﾋﾞｰｻﾗﾐ個装ﾗﾍﾞﾙ
+4208146	DMﾓﾘﾍﾞﾋﾞｰﾌﾟﾚｰﾝ個装ﾗﾍﾞﾙ
+4208147	DMﾓﾘﾍﾞﾋﾞｰﾍﾟｯﾊﾟｰ個装ﾗﾍﾞﾙ
+4208148	DMﾓﾘﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ個装ﾗﾍﾞﾙ
+4208149	DMﾓﾘﾍﾞﾋﾞｰｶﾏﾝ個装ﾗﾍﾞﾙ
+4208157	新4個入NBﾍﾞﾋﾞｰ(ﾌﾟﾚｰﾝ)紙ﾗﾍﾞﾙ
+4208159	新4個入NBﾍﾞﾋﾞｰ(ｱｰﾓﾝﾄﾞ)紙ﾗﾍﾞﾙ
+4208162	新4個入NBﾍﾞﾋﾞｰ(ｶﾏﾝ)紙ﾗﾍﾞﾙ
+4208163	BP(TV)ﾍﾞﾋﾞｰﾌﾟﾚｰﾝﾗﾍﾞﾙ
+4208164	BP(TV)ﾍﾞﾋﾞｰｶﾏﾝﾗﾍﾞﾙ
+4208165	BP(TV)ﾍﾞﾋﾞｰ減塩ﾗﾍﾞﾙ
+4208170	BP(TV)ﾍﾞﾋﾞｰｽﾓｰｸﾗﾍﾞﾙ
+4208171	BP(TV)ﾍﾞﾋﾞｰ鉄分強化ﾗﾍﾞﾙ
+4208172	SGﾍﾞﾋﾞｰﾍﾟｯﾊﾟｰ個装ﾗﾍﾞﾙ
+4208173	SGﾍﾞﾋﾞｰ鉄分個装ﾗﾍﾞﾙ
+4208174	BPﾍﾞﾋﾞｰわさびﾗﾍﾞﾙ
+4208176	Fﾌﾚｽｺﾍﾞﾋﾞｰﾌﾟﾚｰﾝﾗﾍﾞﾙ
+4208177	Fﾌﾚｽｺﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞﾗﾍﾞﾙ
+4208179	Fﾌﾚｽｺﾍﾞﾋﾞｰｶﾏﾝﾗﾍﾞﾙ
+4208180	FT ﾍﾞﾋﾞｰﾌﾟﾚｰﾝﾗﾍﾞﾙ
+4208181	FT ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞﾗﾍﾞﾙ
+4208182	FT ﾍﾞﾋﾞｰｶﾏﾝﾗﾍﾞﾙ
+4208184	Vﾏｰｸ ﾍﾞﾋﾞｰﾌﾟﾚｰﾝﾗﾍﾞﾙ
+4208185	Vﾏｰｸ ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞﾗﾍﾞﾙ
+4208186	Vﾏｰｸ ﾍﾞﾋﾞｰｶﾏﾝﾗﾍﾞﾙ
+4208204	DMﾍﾞﾋﾞｰ鉄分強化個装ﾗﾍﾞﾙ
+4208211	Fﾌﾚｽｺﾍﾞﾋﾞｰｽﾓｰｸﾗﾍﾞﾙ
+4208213	HO阪急ﾍﾞﾋﾞｰﾌﾟﾚｰﾝ個装ﾗﾍﾞﾙ
+4208214	HO阪急ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ個装ﾗﾍﾞﾙ
+4208215	HO阪急ﾍﾞﾋﾞｰｶﾏﾝﾍﾞｰﾙ個装ﾗﾍﾞﾙ
+4208218	DKﾍﾞﾋﾞｰ鉄分個装ﾗﾍﾞﾙ
+4208219	DKﾍﾞﾋﾞｰ明太子個装ﾗﾍﾞﾙ
+4208222	FT ﾍﾞﾋﾞｰ鉄分ﾗﾍﾞﾙ
+4208226	ﾗﾍﾞﾙ (新)ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ
+4208227	ﾗﾍﾞﾙ 新ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞ ｱｰﾓﾝﾄﾞ
+4208229	ﾗﾍﾞﾙ 新ﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ
+4208301	BP瀬戸内ﾍﾞﾋﾞｰﾚｱﾁｰｽﾞ個装ﾗﾍﾞﾙ
+4208302	BPﾍﾞﾋﾞｰストロベリー個装ﾗﾍﾞﾙ
+4208303	BPﾍﾞﾋﾞｰﾌﾞﾙｰﾍﾞﾘｰ個装ﾗﾍﾞﾙ
+4208305	FreshTableﾍﾞﾋﾞｰ明太子個装ﾗﾍﾞﾙ
+4208307	Kﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞ個装ﾗﾍﾞﾙ
+4208308	NBﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｽﾓｰｸｻﾗﾐ個装ﾗﾍﾞﾙ
+4208309	NBﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞ明太子風味個装ﾗﾍﾞﾙ
+4208310	BPCa入りﾍﾞﾋﾞｰ明太子風味個装ﾗﾍﾞﾙ
+4208311	BPﾍﾞﾋﾞ安納芋個装ﾗﾍﾞﾙ
+4208312	BPﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞあんこ個装ﾗﾍﾞﾙ
+4208313	BPCa入りﾍﾞﾋﾞｰサラミ入り個装ﾗﾍﾞﾙ
+4208314	BPﾍﾞﾋﾞｰｱｻｲｰﾗｽﾞﾍﾞﾘｰ個装ﾗﾍﾞﾙ
+4208315	BPﾍﾞﾋﾞｰWメロン個装ﾗﾍﾞﾙ
+4208316	BPﾍﾞﾋﾞｰしろくま個装ﾗﾍﾞﾙ
+4208317	Vﾏｰｸﾍﾞﾋﾞｰ鉄分個装ﾗﾍﾞﾙ
+4208318	SDﾍﾞﾋﾞｰｸﾘｰﾑ個装ﾗﾍﾞﾙ
+4208320	ﾗﾍﾞﾙ 日流ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ
+4208321	ﾗﾍﾞﾙ 日流ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ
+4208322	ﾗﾍﾞﾙ 日流ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ
+4208323	ﾗﾍﾞﾙ 日流ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞ鉄分
+4208324	ﾗﾍﾞﾙ BP本わさび
+4208325	ﾗﾍﾞﾙ PPIHいちご54g
+4208326	ﾗﾍﾞﾙ PPIH白桃
+4208327	ﾗﾍﾞﾙ BPいぶりがっこ
+4208328	ﾗﾍﾞﾙ BPずんだ
+4208329	ﾗﾍﾞﾙ BP紅はるか
+4208331	A＆ﾍﾞﾋﾞｰﾌﾟﾚｰﾝ個装ﾗﾍﾞﾙ
+4208332	A＆ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ個装ﾗﾍﾞﾙ
+4208333	A＆ﾍﾞﾋﾞｰｶﾏﾝﾍﾞｰﾙ個装ﾗﾍﾞﾙ
+4208334	A＆ﾍﾞﾋﾞｰ鉄分個装ﾗﾍﾞﾙ
+4208335	A&ﾍﾞﾋﾞｰｽﾓｰｸ個装ﾗﾍﾞﾙ
+4208336	BPCa入りﾍﾞﾋﾞｰﾄﾘｭﾌﾗﾍﾞﾙ
+4208337	神戸物産ﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ個装ﾗﾍﾞﾙ
+4208338	神戸物産ﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ個装ﾗﾍﾞﾙ
+4208339	神戸物産ﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ個装ﾗﾍﾞﾙ
+4208340	ﾗﾍﾞﾙ Dﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ
+4208341	ﾗﾍﾞﾙ Dﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ
+4208342	ﾗﾍﾞﾙ Dﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ
+4208343	ﾗﾍﾞﾙ Dﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞ鉄分
+4208344	個箱 BPｸﾘｰﾑ仕立て濃厚ｵﾚﾝｼﾞ
+4208345	BPﾍﾞﾋﾞｰｻﾞｸﾛﾗﾍﾞﾙ
+4208346	BPﾍﾞﾋﾞｰ山ぶどうﾗﾍﾞﾙ
+4208347	TRﾍﾞﾋﾞｰﾌﾟﾚｰﾝﾗﾍﾞﾙ
+4208348	TRﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞﾗﾍﾞﾙ
+4208349	TRﾍﾞﾋﾞｰｶﾏﾝﾍﾞｰﾙﾗﾍﾞﾙ
+4208350	TRﾍﾞﾋﾞｰ鉄分ﾗﾍﾞﾙ
+4208351	BPﾍﾞﾋﾞｰ栗ﾗﾍﾞﾙ
+4208352	ﾗﾍﾞﾙ ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾗﾑﾚｰｽﾞﾝ
+4208353	ﾗﾍﾞﾙ ｽｲｰﾄｸﾘｰﾑﾁｰｽﾞﾌﾞﾚﾝﾄﾞ
+4208354	ﾗﾍﾞﾙ ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾞﾗｯｸﾍﾟｯﾊﾟｰ
+4208355	ﾗﾍﾞﾙ CGCﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ
+4208356	CGCﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞﾗﾍﾞﾙ
+4208357	ﾗﾍﾞﾙ CGCﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ
+4208358	神戸物産ﾌﾞﾚﾝﾄﾞﾌﾞﾗｯｸﾍﾟｯﾊﾟｰ個装ﾗﾍﾞﾙ
+4208359	神戸物産ﾌﾞﾚﾝﾄﾞｽﾓｰｸ&ｻﾗﾐ個装ﾗﾍﾞﾙ
+4208360	神戸物産ﾌﾞﾚﾝﾄﾞ明太子風味個装ﾗﾍﾞﾙ
+4208407	DKﾍﾞﾋﾞｰﾌﾟﾚｰﾝ台紙
+4208408	DKﾍﾞﾋﾞｰｽﾓｰｸ台紙
+4208409	DKﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ台紙
+4208410	DKﾍﾞﾋﾞｰBﾍﾟｯﾊﾟｰ台紙
+4208421	BP(TV)ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ台紙
+4208431	DKﾍﾞﾋﾞｰｶﾏﾝ台紙
+4208432	SGﾍﾞﾋﾞｰﾌﾟﾚｰﾝ台紙
+4208433	SGﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ台紙
+4208434	SGﾍﾞﾋﾞｰｶﾏﾝ台紙
+4208435	SPﾍﾞﾋﾞｰﾌﾟﾚｰﾝ台紙
+4208436	SPﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ台紙
+4208437	SPﾍﾞﾋﾞｰｶﾏﾝ台紙
+4208438	SPﾍﾞﾋﾞｰFe強化台紙
+4208439	SPﾍﾞﾋﾞｰｻﾗﾐ台紙
+4208456	DMﾓﾘﾍﾞﾋﾞｰﾌﾟﾚｰﾝ台紙
+4208457	DMﾓﾘﾍﾞﾋﾞｰﾍﾟｯﾊﾟｰ台紙
+4208458	DMﾓﾘﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ台紙
+4208459	DMﾓﾘﾍﾞﾋﾞｰｶﾏﾝ台紙
+4208480	BP(TV)ﾍﾞﾋﾞｰﾌﾟﾚｰﾝ台紙
+4208481	BP(TV)ﾍﾞﾋﾞｰｶﾏﾝ台紙
+4208482	BP(TV)ﾍﾞﾋﾞｰ塩分25%ｶｯﾄ台紙
+4208494	BP(TV)ﾍﾞﾋﾞｰｽﾓｰｸ台紙
+4208495	BP(TV)ﾍﾞﾋﾞｰ鉄分強化台紙
+4208496	SGﾍﾞﾋﾞｰﾍﾟｯﾊﾟｰ台紙
+4208497	SGﾍﾞﾋﾞｰ鉄分強化台紙
+4208502	BPﾍﾞﾋﾞｰわさび台紙
+4208504	Fﾌﾚｽｺ ﾍﾞﾋﾞｰﾌﾟﾚｰﾝ台紙
+4208505	Fﾌﾚｽｺ ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ台紙
+4208507	Fﾌﾚｽｺ ﾍﾞﾋﾞｰｶﾏﾝ台紙
+4208508	FT ﾍﾞﾋﾞｰﾌﾟﾚｰﾝ台紙
+4208509	FT ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ台紙
+4208510	FT ﾍﾞﾋﾞｰｶﾏﾝ台紙
+4208512	Vﾏｰｸ ﾍﾞﾋﾞｰﾌﾟﾚｰﾝ台紙
+4208513	Vﾏｰｸ ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ台紙
+4208514	Vﾏｰｸ ﾍﾞﾋﾞｰｶﾏﾝ台紙
+4208531	DMﾍﾞﾋﾞｰ鉄分強化台紙
+4208540	Fﾌﾚｽｺ ﾍﾞﾋﾞｰｽﾓｰｸ台紙
+4208542	SD白いﾍﾞﾋﾞｰｸﾘｰﾑ台紙
+4208543	HO阪急ﾍﾞﾋﾞｰﾌﾟﾚｰﾝ台紙
+4208544	HO阪急ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ台紙
+4208545	HO阪急ﾍﾞﾋﾞｰｶﾏﾝﾍﾞｰﾙ台紙
+4208548	DKﾍﾞﾋﾞｰ鉄分強化台紙
+4208549	DKﾍﾞﾋﾞｰ明太子台紙
+4208554	13.5ｇNBﾍﾞﾋﾞｰ(ﾌﾟﾚｰﾝ)台紙
+4208555	13.5ｇNBﾍﾞﾋﾞｰ(ｱｰﾓﾝﾄﾞ)台紙
+4208556	13.5ｇNBﾍﾞﾋﾞｰ(ｶﾏﾝ)台紙
+4208560	FT ﾍﾞﾋﾞｰ鉄分台紙
+4208565	台紙 (新)ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ
+4208566	台紙 新ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ
+4208568	台紙 新ﾍﾞﾋﾞｰﾁｰｽﾞﾌﾞﾚﾝﾄﾞ ｶﾏﾝﾍﾞｰﾙ
+4208570	ｶｰﾄﾝ kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ﾚﾓﾝ&ゆず)
+4208571	中箱 kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ﾚﾓﾝ&ゆず)
+4208572	ｶｰﾄﾝ kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ﾋﾟｰﾁ&ﾏﾝｺﾞｰ)
+4208573	中箱 kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ﾋﾟｰﾁ&ﾏﾝｺﾞｰ)
+4208574	kiriｶｰﾄﾝ24P(ﾋﾟｰﾁ&ﾏﾝｺﾞｰ)
+4208575	kiriｶｰﾄﾝ24P(ﾌﾗﾝﾎﾞﾜｰｽﾞﾊﾟｯｼｮﾝﾌﾙｰﾂ)
+4208576	個箱kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ﾌﾗﾝﾎﾞﾜｰｽﾞﾊﾟｯｼｮﾝﾌﾙｰﾂ)
+4208577	中箱kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ﾌﾗﾝﾎﾞﾜｰｽﾞﾊﾟｯｼｮﾝﾌﾙｰﾂ)
+4208578	個箱BPｸﾘｰﾑ仕立て塩ﾚﾓﾝ
+4208579	中箱BPｸﾘｰﾑ仕立て塩ﾚﾓﾝ
+4208580	個箱 BPｸﾘｰﾑ仕立て
+4208581	中箱BPｸﾘｰﾑ仕立て
+4208582	個箱kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ｵﾚﾝｼﾞｲﾁｼﾞｸ)
+4208583	中箱kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ｵﾚﾝｼﾞｲﾁｼﾞｸ)
+4208584	個箱 CGCｸﾘｰﾑ
+4208585	中箱CGCｸﾘｰﾑ
+4208586	kiriｶｰﾄﾝ24P(オレンジ＆いちじく)
+4208587	個箱 COOPレモン
+4208588	中箱 COOPレモン
+4208589	個箱 COOPりんご
+4208590	中箱 COOPりんご
+4208591	個箱kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ｱｻｲｰｽﾄﾛﾍﾞﾘｰ)
+4208592	中箱kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(ｱｻｲｰｽﾄﾛﾍﾞﾘｰ)
+4208593	kiriｶｰﾄﾝ24P(ｱｻｲｰ＆ｽﾄﾛﾍﾞﾘｰ)
+4208594	個箱DKひとくちﾎﾟｰｼｮﾝ24P
+4208595	中箱DKひとくちﾎﾟｰｼｮﾝ24P
+4208596	個箱kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(りんご&洋梨)
+4208597	中箱kiriﾌﾙｰﾂﾌﾞﾚﾝﾄﾞ(りんご&洋梨)
+4208598	kiriｶｰﾄﾝ24P(りんご＆洋梨)
+4208599	個箱 TV GODIVAｸﾘｰﾑ仕立てｼｮｺﾗﾌﾛﾏｰｼﾞｭ
+4208600	中箱 TV GODIVAｸﾘｰﾑ仕立てｼｮｺﾗﾌﾛﾏｰｼﾞｭ
+4208601	BP瀬戸内ﾍﾞﾋﾞｰﾚｱﾁｰｽﾞ台紙
+4208602	BPﾍﾞﾋﾞｰストロベリー台紙
+4208603	BPﾍﾞﾋﾞｰﾌﾞﾙｰﾍﾞﾘｰ台紙
+4208605	FreshTableﾍﾞﾋﾞｰ明太子台紙
+4208607	Kﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞ台紙
+4208608	NBﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｽﾓｰｸｻﾗﾐ台紙
+4208609	NBﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞ明太子風味台紙
+4208610	BPCa入りﾍﾞﾋﾞｰ明太子風味台紙
+4208611	BPﾍﾞﾋﾞｰ安納芋台紙
+4208612	BPﾍﾞﾋﾞｰあんこ台紙
+4208613	BPCa入りﾍﾞﾋﾞｰサラミ入り台紙
+4208614	BPﾍﾞﾋﾞｰｱｻｲｰﾗｽﾞﾍﾞﾘｰ台紙
+4208615	BPﾍﾞﾋﾞｰWメロン台紙
+4208616	BPﾍﾞﾋﾞｰしろくま台紙
+4208617	Vﾏｰｸﾍﾞﾋﾞｰ鉄分強化台紙
+4208619	kiri3個ベビー台紙
+4208620	台紙 日流ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ
+4208621	日流ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ 台紙
+4208622	台紙 日流ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ
+4208623	台紙 日流ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞ鉄分
+4208624	台紙 BP本わさび
+4208625	台紙 PPIHいちご54g
+4208626	台紙 PPIH白桃54g
+4208627	台紙 BPいぶりがっこ
+4208628	台紙 BPずんだ
+4208629	台紙 BP紅はるか
+4208630	kiri3個ﾍﾞﾋﾞｰﾌﾗﾝﾎﾞﾜｰｽﾞﾊﾟｯｼｮﾝﾌﾙｰﾂ台紙
+4208631	A＆ﾍﾞﾋﾞｰﾌﾟﾚｰﾝ台紙
+4208632	A＆ﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ台紙
+4208633	A＆ﾍﾞﾋﾞｰｶﾏﾝﾍﾞｰﾙ台紙
+4208634	A＆ﾍﾞﾋﾞｰ鉄分台紙
+4208635	A&ﾍﾞﾋﾞｰｽﾓｰｸ台紙
+4208636	BPCa入りﾍﾞﾋﾞｰﾄﾘｭﾌ台紙
+4208637	神戸物産ﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ台紙
+4208638	神戸物産ﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ台紙
+4208639	神戸物産ﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ台紙
+4208640	台紙 Dﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ
+4208641	台紙 Dﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ
+4208642	台紙 Dﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ
+4208643	台紙 Dﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞ鉄分
+4208645	BPﾍﾞﾋﾞｰｻﾞｸﾛ台紙
+4208646	BPﾍﾞﾋﾞｰ山ぶどう台紙
+4208647	TRﾍﾞﾋﾞｰﾌﾟﾚｰﾝ台紙
+4208648	TRﾍﾞﾋﾞｰｱｰﾓﾝﾄﾞ台紙
+4208649	TRﾍﾞﾋﾞｰｶﾏﾝﾍﾞｰﾙ台紙
+4208650	TRﾍﾞﾋﾞｰ鉄分台紙
+4208651	BPﾍﾞﾋﾞｰ栗台紙
+4208652	台紙 ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾗﾑﾚｰｽﾞﾝ
+4208653	台紙 ｽｲｰﾄｸﾘｰﾑﾁｰｽﾞﾌﾞﾚﾝﾄﾞ
+4208654	台紙 ﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾞﾗｯｸﾍﾟｯﾊﾟｰ
+4208655	台紙 CGCﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞﾌﾟﾚｰﾝ
+4208656	CGCﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｱｰﾓﾝﾄﾞ台紙
+4208657	台紙 CGCﾍﾞﾋﾞｰﾌﾞﾚﾝﾄﾞｶﾏﾝﾍﾞｰﾙ
+4208658	神戸物産ﾌﾞﾚﾝﾄﾞﾌﾞﾗｯｸﾍﾟｯﾊﾟｰ台紙
+4208659	神戸物産ﾌﾞﾚﾝﾄﾞｽﾓｰｸ&ｻﾗﾐ台紙
+4208660	神戸物産ﾌﾞﾚﾝﾄﾞ明太子風味台紙
+4208700	個箱 豆乳ﾍﾞﾋﾞｰﾚｱﾁｰｽﾞｹｰｷ風味6P
+4208701	中箱 豆乳ﾍﾞﾋﾞｰﾚｱﾁｰｽﾞｹｰｷ風味6P
+4209001	ｽﾗｲｽ共通内装巻取【赤】
+4209003	ｽﾗｲｽ共通内装巻取【橙】
+4209007	ﾏﾙｻﾝｱｲｽﾗｲｽ内装巻取
+4209008	TV豆乳ｽﾗｲｽ内装巻取
+4209121	Aｺｰﾌﾟｽﾗｲｽﾁｰｽﾞ126g巻取
+4209122	Aｺｰﾌﾟとろけるｽﾗｲｽ126g巻取
+4209123	SSとろけるｽﾗｲｽﾁｰｽﾞ112g巻取
+4209133	私のﾐﾙｷｰﾓｯﾂｧﾚﾗｽﾗｲｽﾁｰｽﾞ105g巻取
+4209136	AWｽﾗｲｽﾁｰｽﾞ105g巻取
+4209137	AWとろけるｽﾗｲｽﾁｰｽﾞ105g巻取
+4209148	ﾌﾟﾛ仕様ｺﾚｽﾃ90%ｵﾌﾍﾙｼｰｽﾗｲｽ12枚入巻取
+4209149	ｱｸﾄ中食ｽﾗｲｽﾁｰｽﾞ180g巻取
+4209150	ｱｸﾄ中食とろけるｽﾗｲｽﾁｰｽﾞ180g巻取
+4209151	JFDAとろけるﾍﾙｼｰｽﾗｲｽ120g巻取
+4209153	FreshTableとろけるｽﾗｲｽ75g巻取
+4209154	DMｽﾗｲｽﾁｰｽﾞ12枚入巻取
+4209155	DMとろけるｽﾗｲｽﾁｰｽﾞ12枚入巻取
+4209156	業務用ｽﾗｲｽﾁｰｽﾞ10枚入巻取
+4209157	ｽﾗｲｽﾁｰｽﾞGK105g巻取
+4209158	とろけるｽﾗｲｽﾁｰｽﾞGK105g巻取
+4209159	Chesdale Sliced Cheese180g巻取
+4209160	DKお買い得とろけるｽﾗｲｽ7枚入巻取
+4209179	VLとろけるﾍﾙｼｰｽﾗｲｽ75g巻取
+4209180	とろけるｽﾗｲｽ12枚入りA 巻取
+4209186	ﾛｲﾔﾙｽﾗｲｽ ｶﾏﾝﾍﾞｰﾙ&ﾌﾞﾙｰﾁｰｽﾞ5枚入 巻取
+4209189	HLとろけるﾍﾙｼｰｽﾗｲｽ150g巻取
+4209190	ﾛﾁﾞｬｰｽｽﾗｲｽ105g巻取
+4209191	ﾛﾁﾞｬｰｽとろける105g巻取
+4209192	Vﾏｰｸﾓﾂ112g巻取
+4209219	ｶﾜﾁ薬品ｽﾗｲｽ126gPC
+4209221	Aｺｰﾌﾟｽﾗｲｽﾁｰｽﾞ126gPC
+4209222	Aｺｰﾌﾟとろけるｽﾗｲｽ126gPC
+4209223	SSとろけるｽﾗｲｽﾁｰｽﾞ112gPC
+4209233	私のﾐﾙｷｰﾓｯﾂｧﾚﾗｽﾗｲｽﾁｰｽﾞ105gPC
+4209236	AWｽﾗｲｽﾁｰｽﾞ105gPC
+4209237	AWとろけるｽﾗｲｽﾁｰｽﾞ105gPC
+4209248	ﾌﾟﾛ仕様ｺﾚｽﾃ90%ｵﾌﾍﾙｼｰｽﾗｲｽ12枚入PC
+4209249	ｱｸﾄ中食ｽﾗｲｽﾁｰｽﾞ180gPC
+4209250	ｱｸﾄ中食とろけるｽﾗｲｽﾁｰｽﾞ180gPC
+4209251	JFDAとろけるｽﾗｲｽﾁｰｽﾞ120gPC
+4209253	FreshTableとろけるｽﾗｲｽ75gPC
+4209254	DMｽﾗｲｽﾁｰｽﾞ12枚入PC
+4209255	DMとろけるｽﾗｲｽﾁｰｽﾞ12枚入PC
+4209256	業務用ｽﾗｲｽﾁｰｽﾞ10枚入PC
+4209257	ｽﾗｲｽﾁｰｽﾞGK105gPC
+4209258	とろけるｽﾗｲｽﾁｰｽﾞGK105gPC
+4209259	Chesdale Sliced Cheese180gPC
+4209260	DKお買い得とろけるｽﾗｲｽ7枚入PC
+4209275	HLﾓｯﾂｧﾚﾗｽﾗｲｽﾁｰｽﾞ112gPC
+4209280	とろけるｽﾗｲｽ12枚入りA PC
+4209286	ﾛｲﾔﾙｽﾗｲｽ ｶﾏﾝ&ﾌﾞﾙｰ5枚入 PC
+4209289	HLﾍﾙｼｰｽﾗｲｽ150gPC
+4209290	ﾛﾁﾞｬｰｽｽﾗｲｽ105gPC
+4209291	ﾛﾁﾞｬｰｽとろける105gPC
+4209292	Vﾏｰｸﾓﾂｽﾗｲｽ112gPC
+4209302	SNFｽﾗｲｽﾁｰｽﾞ(Ca・Fe強化)180g巻取
+4209308	Chesdale Melty Sliced Cheese90g巻取
+4209313	Fpriceｽﾗｲｽﾁｰｽﾞ105g巻取
+4209314	Fpriceとろけるｽﾗｲｽﾁｰｽﾞ105g巻取
+4209319	OKｺﾚｽﾃﾛｰﾙ98%ｵﾌｽﾗｲｽ10枚入り巻取
+4209320	ﾏﾙｻﾝｱｲ豆乳ｽﾗｲｽ126g巻取
+4209324	BPｽﾗｲｽﾁｰｽﾞ20枚入り巻取
+4209325	BPとろけるｽﾗｲｽﾁｰｽﾞ20枚入り巻取
+4209328	YOKとろーりﾍﾙｼｰｽﾗｲｽ5枚入り巻取
+4209334	TV豆乳まろやかｽﾗｲｽ巻取
+4209340	ﾍﾞﾙｸ脂肪分ｵﾌｽﾗｲｽ105g巻取
+4209341	SNFｽﾗｲｽﾁｰｽﾞ200g巻取
+4209343	BPﾓｯﾂｱﾚﾗｽﾗｲｽ126g（7枚入り）巻取
+4209346	OSCｽﾗｲｽﾁｰｽﾞ105g巻取
+4209347	OSCとろけるｽﾗｲｽﾁｰｽﾞ105g巻取
+4209350	H使い切りとろけるｽﾗｲｽ5枚入り巻取
+4209351	AEｺﾚｽﾃﾛｰﾙ98％ｶｯﾄとろけるｽﾗｲｽ150g巻取
+4209356	ｺﾚｽﾃ98％ｵﾌﾍﾙｼｰｽﾗｲｽ105g(7枚)巻取
+4209357	ｺﾚｽﾃ98％ｵﾌﾍﾙｼｰｽﾗｲｽ180g巻取
+4209358	私のｽﾗｲｽﾁｰｽﾞ105g巻取
+4209359	私のとろけるｽﾗｲｽﾁｰｽﾞ105g巻取
+4209361	とろけるｶﾞｰﾘｯｸｽﾗｲｽ105g巻取
+4209362	とろけるはちみつｽﾗｲｽ105g（7枚入り）巻取
+4209363	SF Sliced Cheese Melting 105g巻取
+4209364	SF Sliced Cheese Mozzarella 105g巻取
+4209365	Fｽﾗｲｽﾁｰｽﾞ105g巻取
+4209366	Fとろけるｽﾗｲｽﾁｰｽﾞ105g巻取
+4209367	ｶﾈｽｴﾍﾙｼｰｽﾗｲｽ10枚巻取
+4209368	NRとろけるﾍﾙｼｰｽﾗｲｽ15枚巻取
+4209369	ﾃﾞｲﾘｰﾜﾝｽﾗｲｽﾁｰｽﾞ12枚入り巻取
+4209370	ﾃﾞｲﾘｰﾜﾝとろけるｽﾗｲｽﾁｰｽﾞ12枚入り巻取
+4209371	ﾃﾞｲﾘｰﾜﾝﾓｯﾂｧﾚｽﾗｲｽﾁｰｽﾞ12枚入り巻取
+4209372	生食ｺﾚｽﾃ98%ｵﾌﾍﾙｼｰｽﾗｲｽ105g巻取
+4209373	ｽﾗｲｽ12枚入りA(生食用)巻取
+4209374	AEｺﾚｽﾃﾛｰﾙ98%ｶｯﾄとろけるｽﾗｲｽ75g巻取
+4209375	HLｽﾗｲｽﾍﾙｼｰﾀｲﾌﾟ150g巻取
+4209376	HLﾓｯﾂｧﾚﾗｽﾗｲｽﾁｰｽﾞ105g(７枚入)巻取
+4209377	いい値ﾁｮｲｽとろけるｽﾗｲｽ105g(7枚入り)巻取
+4209378	いい値ﾁｮｲｽｽﾗｲｽ105g巻取
+4209380	MMとろけるスライス12枚巻取
+4209381	DZﾍﾙｼｰｽﾗｲｽ75g巻取
+4209382	DZとろけるﾍﾙｼｰｽﾗｲｽ75g巻取
+4209383	FreshTableﾍﾙｼｰｽﾗｲｽ75g(5枚入)巻取
+4209384	AEﾁｮｺｽﾗｲｽ巻取
+4209385	AEはちみつｽﾗｲｽ巻取
+4209386	ｶﾈｽｴﾍﾙｼｰｽﾗｲｽ10枚（ﾉｰﾏﾙ）巻取
+4209387	ｽﾗｲｽﾁｰｽﾞﾌﾞﾚﾝﾄﾞ7枚入巻取
+4209388	とろけるｽﾗｲｽﾁｰｽﾞﾌﾞﾚﾝﾄﾞ7枚入巻取
+4209389	ｽﾗｲｽﾁｰｽﾞﾌﾞﾚﾝﾄﾞ12枚入巻取
+4209390	とろけるｽﾗｲｽﾁｰｽﾞﾌﾞﾚﾝﾄﾞ12枚入巻取
+4209391	BIO-RAL豆乳ｽﾗｲｽ巻取
+4209392	ﾔｵｺｰﾍﾙｼｰｽﾗｲｽ180g巻取
+4209393	Dｽﾗｲｽﾁｰｽﾞﾌﾞﾚﾝﾄﾞ7枚入巻取
+4209394	Dとろけるｽﾗｲｽﾁｰｽﾞﾌﾞﾚﾝﾄﾞ7枚入巻取
+4209395	A&ﾍﾙｼｰｽﾗｲｽ180g巻取
+4209396	A&とろけるﾍﾙｼｰｽﾗｲｽ180g巻取
+4209397	ﾏﾙｻﾝｱｲ豆乳ｽﾗｲｽ108g巻取
+4209398	Anlene Sliced Cheese135g巻取
+4209399	Wellcome Sliced Cheese 105g巻取
+4209402	SNFｽﾗｲｽﾁｰｽﾞ(Ca・Fe強化)180gPC
+4209408	Chesdale Melty Sliced Cheese90gPC
+4209413	Fpriceｽﾗｲｽﾁｰｽﾞ105gPC
+4209414	Fpriceとろけるｽﾗｲｽﾁｰｽﾞ105gPC
+4209419	OKｺﾚｽﾃﾛｰﾙ98%ｵﾌｽﾗｲｽ10枚入りPC
+4209420	ﾏﾙｻﾝｱｲ豆乳ｽﾗｲｽ126gPC
+4209424	BPｽﾗｲｽﾁｰｽﾞ20枚入りPC
+4209425	BPとろけるｽﾗｲｽﾁｰｽﾞ20枚入りPC
+4209428	YOKとろーりﾍﾙｼｰｽﾗｲｽ5枚入りPC
+4209434	TV豆乳まろやかｽﾗｲｽPC
+4209440	ﾍﾞﾙｸ脂肪分ｵﾌｽﾗｲｽ105gPC
+4209441	SNFｽﾗｲｽﾁｰｽﾞ200gPC
+4209443	BPﾓｯﾂｧﾚﾗｽﾗｲｽ126g（7枚入り）PC
+4209446	OSCｽﾗｲｽﾁｰｽﾞ105gPC
+4209447	OSCとろけるｽﾗｲｽﾁｰｽﾞ105gPC
+4209449	VLとろけるﾍﾙｼｰｽﾗｲｽ75gPC
+4209451	いい値ﾁｮｲｽｽﾗｲｽ105g(7枚入)PC
+4209452	いい値ﾁｮｲｽとろけるｽﾗｲｽ105g(7枚入り)PC
+4209456	ｺﾚｽﾃ98％ｵﾌﾍﾙｼｰｽﾗｲｽ105g外箱
+4209457	ｺﾚｽﾃ98％ｵﾌﾍﾙｼｰｽﾗｲｽ180g外箱
+4209458	私のｽﾗｲｽﾁｰｽﾞ105g外箱
+4209459	私のとろけるｽﾗｲｽﾁｰｽﾞ105g外箱
+4209460	ｺﾚｽﾃ90%ｵﾌﾍﾙｼｰｽﾗｲｽ105g外箱
+4209461	とろけるｶﾞｰﾘｯｸｽﾗｲｽ105g外箱
+4209462	とろけるはちみつｽﾗｲｽ105g外箱
+4209463	SF Sliced Cheese Melting 105g外箱
+4209464	SF Sliced Cheese Mozzarella 105g外箱
+4209465	Fｽﾗｲｽﾁｰｽﾞ105g外箱
+4209466	Fとろけるｽﾗｲｽﾁｰｽﾞ105g外箱
+4209467	ｶﾈｽｴﾍﾙｼｰｽﾗｲｽ10枚外箱
+4209468	NRとろけるﾍﾙｼｰｽﾗｲｽ15枚外箱
+4209469	ﾃﾞｲﾘｰﾜﾝｽﾗｲｽﾁｰｽﾞ12枚入り外箱
+4209470	ﾃﾞｲﾘｰﾜﾝとろけるｽﾗｲｽﾁｰｽﾞ12枚入り外箱
+4209471	ﾃﾞｲﾘｰﾜﾝﾓｯﾂｧﾚｽﾗｲｽﾁｰｽﾞ12枚入り外箱
+4209472	生食ｺﾚｽﾃ98%ｵﾌﾍﾙｼｰｽﾗｲｽ105g外箱
+4209473	ｽﾗｲｽ12枚入りA(生食用)外箱
+4209474	AEｺﾚｽﾃﾛｰﾙ98%ｶｯﾄとろけるｽﾗｲｽ75g外箱
+4209475	HLｽﾗｲｽﾍﾙｼｰﾀｲﾌﾟ150gPC
+4209476	HLﾓｯﾂｧﾚﾗｽﾗｲｽﾁｰｽﾞ105g外箱
+4209477	ｶﾈｽｴﾍﾙｼｰｽﾗｲｽ10枚(ﾉｰﾏﾙ）PC
+4209478	H使い切りとろけるｽﾗｲｽ5枚入りPC
+4209479	AEｺﾚｽﾃﾛｰﾙ98%ｶｯﾄとろけるｽﾗｲｽ150gPC
+4209480	MMとろけるスライス12枚外箱
+4209481	DZﾍﾙｼｰｽﾗｲｽ75g外箱
+4209482	DZとろけるﾍﾙｼｰｽﾗｲｽ75g外箱
+4209483	FreshTableﾍﾙｼｰｽﾗｲｽ75g外箱
+4209484	AEﾁｮｺｽﾗｲｽ75g外箱
+4209485	AEはちみつｽﾗｲｽ75g外箱
+4209487	ｽﾗｲｽﾁｰｽﾞﾌﾞﾚﾝﾄﾞ7枚入PC
+4209488	とろけるｽﾗｲｽﾁｰｽﾞﾌﾞﾚﾝﾄﾞ7枚入（105g）PC
+4209489	ｽﾗｲｽﾁｰｽﾞﾌﾞﾚﾝﾄﾞ12枚入外箱
+4209490	とろけるｽﾗｲｽﾁｰｽﾞﾌﾞﾚﾝﾄﾞ12枚入（180g）外箱
+4209491	BIO-RAL豆乳ｽﾗｲｽ外箱
+4209492	ﾔｵｺｰﾍﾙｼｰｽﾗｲｽ180g外箱
+4209493	Dｽﾗｲｽﾁｰｽﾞﾌﾞﾚﾝﾄﾞ7枚入PC
+4209494	Dとろけるｽﾗｲｽﾁｰｽﾞﾌﾞﾚﾝﾄﾞ7枚入PC
+4209495	A&ﾍﾙｼｰｽﾗｲｽ180g外箱
+4209496	A&とろけるﾍﾙｼｰｽﾗｲｽ180g外箱
+4209497	ﾏﾙｻﾝｱｲ豆乳ｽﾗｲｽ108gPC
+4209498	Anlene Sliced Cheese135gPC
+4209499	Wellcome Sliced Cheese 105gPC
+4209500	Wellcome Melty Sliced Cheese 105g巻取
+4209501	Cとろけるﾍﾙｼｰｽﾗｲｽ10枚入り(150g)巻取
+4209502	ﾍﾞｽﾄﾌﾟﾗｲｽ ﾄﾘｭﾌ入りｽﾗｲｽﾁｰｽﾞ75g巻取
+4209600	Wellcome Melty Sliced Cheese 105gPC
+4209601	Cとろけるﾍﾙｼｰｽﾗｲｽ10枚入り(150g)PC
+4209602	ﾍﾞｽﾄﾌﾟﾗｲｽ ﾄﾘｭﾌ入りｽﾗｲｽﾁｰｽﾞ75g外箱
+4700004	TECﾌﾟﾘﾝﾀｰﾃｰﾌﾟ
+4700011	EDER-6040UF黒(400m/巻)
+4700019	ﾍﾞﾋﾞｰｻｰﾏﾙﾘﾎﾞﾝE13M-5560SF黒(600m/巻)
+4700020	ﾍﾞﾋﾞｰﾗﾍﾞﾙ接着剤SP220Nｺﾆｼ(20kg/缶)
+4700021	ｽﾗｲｽ用E13H-5560SF黒(55mm*600m)
+4700022	TEC B-458用BR2509（250ｍ/巻）
+4700023	ｻｰﾓｲﾝｸﾌﾞﾛｯｸ 10個入り1個130gで入力
+4700024	BKN150-40S黒
+4700030	ｽﾄﾘﾝｸﾞ用M-6821黒(57mm*250m)
+4700032	UBSｵｲﾙｲﾝｸ黒 500mL
+4700036	GXN(40×200)黒
+4700100	ｽﾃｨﾘｰﾉ用袋
+4700103	燻製ﾊﾞﾀｰ用袋
+4700201	ﾚﾝﾒﾙﾄ（旧ｴｽﾀﾞｲﾝJX-4 ﾎﾟﾝﾄﾞ)
+4700203	ﾆｯﾀｲﾄ(ﾎｯﾄﾒﾙﾄ)ｽﾗｲｽ用接着剤
+4800055	金無地AL巻取(166mm)
+4800076	ﾄｯﾌﾟﾊﾞﾘｭﾊﾞﾀｰ8g×8個入りPC
+4800077	中箱 ﾄｯﾌﾟﾊﾞﾘｭﾊﾞﾀｰ8g×8個入
+4800094	ﾐﾙｸを食べる乳酪ﾊﾞﾀｰ7g×8個入りPC
+4800095	中箱 ﾐﾙｸを食べる乳酪ﾊﾞﾀｰ7g×8個
+4800096	個箱 ﾐﾙｸを食べる乳酪ﾊﾞﾀｰ7g×8個入
+4800099	個箱 ﾄｯﾌﾟﾊﾞﾘｭﾊﾞﾀｰ8g×8個入(長浜）
+4800230	COOP7g×16個 PC
+4800231	COOP7g×16個 中箱
+4800232	COOP7g×16個 個箱
+4800240	燻製ｷｬﾗﾒﾙﾊﾞﾀｰ7g×8個中箱
+4800241	燻製ｷｬﾗﾒﾙﾊﾞﾀｰ7g×8個個箱
+4800242	燻製ﾊﾞﾀｰ 巻取(164mm)
+4800254	12個×6箱PC燻製ﾊﾞﾀｰ7g×8個
+4800262	中箱 乳酪ﾊﾞﾀｰ100g×12本
+4800263	個箱 乳酪ﾊﾞﾀｰ100g×12本
+4800267	ｶﾙﾄﾝﾊﾞﾀｰ100g銀巻取(136mm*1000m)
+4800269	ｶﾙﾄﾝﾊﾞﾀｰ200g銀巻取(202mm*1000m)
+4800305	個箱 TV北海道ﾊﾞﾀｰ8g×8個
+4800306	中箱 TV北海道ﾊﾞﾀｰ8g×8個
+4800307	PC TV北海道ﾊﾞﾀｰ8g×8個
+4800508	PC 無地ｶﾙﾄﾝﾊﾞﾀｰ200g
+4800517	ｶﾙﾄﾝﾊﾞﾀｰ180g銀無地AL(196mm*1000m)
+4800541	SMOKED BUTTER 8OZ PC
+4800542	巻取 SMOKED BUTTER 8OZ
+4800547	中箱 TVｸﾞﾗｽﾌｪｯﾄﾞﾊﾞﾀｰ100g
+4800548	個箱 TVｸﾞﾗｽﾌｪｯﾄﾞﾊﾞﾀｰ100g
+4800549	PC TVｸﾞﾗｽﾌｪｯﾄﾞﾊﾞﾀｰ100g
+4800552	中箱 CGC牧場ｶﾙﾄﾝﾊﾞﾀｰ200g
+4800553	個箱 CGC牧場ｶﾙﾄﾝﾊﾞﾀｰ200g
+4800554	PC CGC牧場ｶﾙﾄﾝﾊﾞﾀｰ200g
+4800568	SMOKED BUTTER 8OZ 個箱
+4800569	個箱 燻製バターブレンド180g
+4800570	中箱 燻製バターブレンド180g
+4800571	個箱 ﾗｲﾌﾋﾞｵﾗﾙｸﾞﾗｽﾌｪｯﾄﾞﾊﾞﾀｰ100g
+4800572	中箱 ﾗｲﾌｸﾞﾗｽﾌｪｯﾄﾞﾊﾞﾀｰ100g
+4800573	外箱 ﾗｲﾌｸﾞﾗｽﾌｪｯﾄﾞﾊﾞﾀｰ100g
+4800574	個箱 SMOKED BUTTER 3.5oz(100g)
+4800575	中箱 SMOKED BUTTER 3.5oz(100g)
+4800576	外箱 SMOKED BUTTER 3.5oz(100g)
+4800577	個箱 ｸﾞﾗｽﾌｪｯﾄﾞﾊﾞﾀｰ100g
+4800578	中箱 ｸﾞﾗｽﾌｪｯﾄﾞﾊﾞﾀｰ100g
+4800579	外箱 ｸﾞﾗｽﾌｪｯﾄﾞﾊﾞﾀｰ100g
+4800580	450gﾎﾟﾝﾄﾞﾊﾞﾀｰ銀無地巻取
+4800581	個箱 TVｸﾞﾗｽﾌｪｯﾄﾞﾎﾟﾝﾄﾞﾊﾞﾀｰ450g
+4800582	中箱 TVｸﾞﾗｽﾌｪｯﾄﾞﾎﾟﾝﾄﾞﾊﾞﾀｰ450g
+4800583	PC TVｸﾞﾗｽﾌｪｯﾄﾞﾎﾟﾝﾄﾞﾊﾞﾀｰ450g
+4840316	ｺｽﾄｺ乳酪ﾊﾞﾀｰ450gPC
+4850000	ｽﾄﾘﾝｸﾞ用ｿｺ材ﾌｨﾙﾑ巻取
+4850001	巻取 私のｽﾄﾘﾝｸﾞﾁｰｽﾞ専用ふた材
+4850002	中箱 私のｽﾄﾘﾝｸﾞﾓｯﾂｧﾚﾗﾌﾟﾚｰﾝ
+4850003	PC 私のｽﾄﾘﾝｸﾞﾓｯﾂｧﾚﾗﾌﾟﾚｰﾝ
+4850004	巻取 ﾍﾞｲｼｱさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850005	中箱 ﾍﾞｲｼｱさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850006	PC ﾍﾞｲｼｱさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850016	巻取 ﾛﾋﾟｱさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850017	中箱 ﾛﾋﾟｱさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850018	PC ﾛﾋﾟｱさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850031	巻取 Vﾏｰｸさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850032	中箱 Vﾏｰｸさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850033	PC Vﾏｰｸさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850037	巻取 ｸｯｷﾝｸﾞﾓｯﾂｧﾚﾗ 315g
+4850038	PC ｸｯｷﾝｸﾞﾓｯﾂｧﾚﾗ 315g
+4850040	ｶﾞｽﾊﾟｯｸｽﾄﾘﾝｸﾞ用ｿｺ材巻取
+4850042	巻取 DKさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850043	中箱 DKさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850044	PC DKさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850045	巻取 BPﾌﾟﾚｰﾝさけちゃうﾓｯﾂｧﾚﾗ
+4850046	中箱 BPﾌﾟﾚｰﾝさけちゃうﾓｯﾂｧﾚﾗ
+4850047	PC BPﾌﾟﾚｰﾝさけちゃうﾓｯﾂｧﾚﾗ
+4850048	巻取 BPｽﾓｰｸさけちゃうﾓｯﾂｧﾚﾗ
+4850049	中箱 BPｽﾓｰｸさけちゃうﾓｯﾂｧﾚﾗ
+4850050	PC BPｽﾓｰｸさけちゃうﾓｯﾂｧﾚﾗ
+4850057	巻取 Fｽﾄﾘﾝｸﾞﾓｯﾂｧﾚﾗ52g
+4850058	中箱 Fｽﾄﾘﾝｸﾞﾓｯﾂｧﾚﾗ52g
+4850059	PC Fｽﾄﾘﾝｸﾞﾓｯﾂｧﾚﾗ52g
+4850060	巻取 ﾏｷﾔさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850061	中箱 ﾏｷﾔさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850062	PC ﾏｷﾔさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850063	巻取 ANさけるﾓｯﾂｧﾚﾗ
+4850064	中箱 ANさけるﾓｯﾂｧﾚﾗ
+4850065	PC ANさけるﾓｯﾂｧﾚﾗ
+4850084	巻取 DMさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ ﾌﾟﾚｰﾝ
+4850085	中箱 DMさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ ﾌﾟﾚｰﾝ
+4850086	PC DMさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ ﾌﾟﾚｰﾝ
+4850092	巻取 Cさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ ﾌﾟﾚｰﾝ
+4850093	中箱 Cさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ ﾌﾟﾚｰﾝ
+4850094	PC Cさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ ﾌﾟﾚｰﾝ
+4850095	巻取 OKさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ ﾌﾟﾚｰﾝ
+4850096	中箱 OKさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ ﾌﾟﾚｰﾝ
+4850097	PC OKさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ ﾌﾟﾚｰﾝ
+4850098	巻取 さけるﾓｯﾂｧﾚﾗﾁｰｽﾞMO ﾌﾟﾚｰﾝ
+4850099	中箱 さけるﾓｯﾂｧﾚﾗﾁｰｽﾞMO ﾌﾟﾚｰﾝ
+4850101	外箱 さけるﾓｯﾂｧﾚﾗﾁｰｽﾞMO ﾌﾟﾚｰﾝ
+4850109	三方袋 冷凍モッツァレラカット7
+4850110	外箱 冷凍モッツァレラカット7
+4850111	三方袋 冷凍モッツァレラカット3.5
+4850112	外箱 冷凍モッツァレラカット3.5
+4850116	巻取 SDさけるﾓｯﾂｱﾚﾗﾁｰｽﾞ
+4850117	外箱 SDさけるﾓｯﾂァﾚﾗﾁｰｽﾞ
+4850124	巻取 A&さけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850125	中箱 A&さけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850126	外箱 A&さけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850127	巻取 文化堂さけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850128	中箱 文化堂さけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850129	外箱 文化堂さけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850130	巻取 ﾛﾋﾟｱさけるﾓｯﾂｧﾚﾗｽﾓｰｸ
+4850131	中箱 ﾛﾋﾟｱさけるﾓｯﾂｧﾚﾗｽﾓｰｸ
+4850132	外箱 ﾛﾋﾟｱさけるﾓｯﾂｧﾚﾗｽﾓｰｸ
+4850137	巻取 ﾕﾆｰさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850138	中箱 ﾕﾆｰさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850139	外箱 ﾕﾆｰさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850140	巻取 ｶﾜﾁ薬品さけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850141	中箱 ｶﾜﾁ薬品さけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850142	外箱 ｶﾜﾁ薬品さけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850146	巻取 FTさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850147	中箱 FTさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850148	外箱 FTさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850149	巻取 Vﾏｰｸさけるﾓﾂｽﾓｰｸ
+4850150	中箱 Vﾏｰｸさけるﾓﾂｽﾓｰｸ
+4850151	PC Vﾏｰｸさけるﾓﾂｽﾓｰｸ
+4850152	巻取 UDKさけるﾓｯﾂｧﾚﾗﾁｰｽﾞｽﾓｰｸ
+4850153	中箱 UDKさけるﾓｯﾂｧﾚﾗﾁｰｽﾞｽﾓｰｸ
+4850154	PC UDKさけるﾓｯﾂｧﾚﾗﾁｰｽﾞｽﾓｰｸ
+4850155	巻取 AWさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850156	中箱 AWさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850157	外箱 AWさけるﾓｯﾂｧﾚﾗﾁｰｽﾞ
+4850158	巻取 カワチさけるﾓｯﾂｧﾚﾗﾁｰｽﾞｽﾓｰｸ
+4850159	中箱 カワチさけるﾓｯﾂｧﾚﾗﾁｰｽﾞｽﾓｰｸ
+4850160	外箱 カワチさけるﾓｯﾂｧﾚﾗﾁｰｽﾞｽﾓｰｸ
+4850161	巻取 DMさけるﾓｯﾂｧﾚﾗﾁｰｽﾞｽﾓｰｸ
+4850162	中箱 DMさけるﾓｯﾂｧﾚﾗﾁｰｽﾞｽﾓｰｸ
+4850163	外箱 DMさけるﾓｯﾂｧﾚﾗﾁｰｽﾞｽﾓｰｸ
+4850164	巻取 ｶﾈｽｴさけるﾓｯﾂｧﾚﾗﾌﾟﾚｰﾝ
+4850165	中箱 ｶﾈｽｴさけるﾓｯﾂｧﾚﾗﾌﾟﾚｰﾝ
+4850166	PC ｶﾈｽｴさけるﾓｯﾂｧﾚﾗﾌﾟﾚｰﾝ
+4850167	巻取 神戸物産さけるﾓｯﾂｧﾚﾗﾌﾟﾚｰﾝ
+4850168	中箱 神戸物産さけるﾓｯﾂｧﾚﾗﾌﾟﾚｰﾝ
+4850169	PC 神戸物産さけるﾓｯﾂｧﾚﾗﾌﾟﾚｰﾝ
+`.trim();
+
+    const DEFAULT_MASTER = RAW_MASTER_TEXT.split('\n').map(line => {
+      const parts = line.split('\t');
+      return {
+        code: (parts[0] || '').trim(),
+        name: (parts[1] || '').trim(),
+        spec: '',
+        unit: '㎏'
+      };
+    }).filter(item => item.code !== '');
+
+    // アプリ状態
+    let masterData = [];
+    let historyData = [];
+    let html5QrCode = null;
+    let isCameraRunning = false;
+    let soundEnabled = true;
+    let audioCtx = null;
+    let lastScannedCode = '';
+    let lastScannedTime = 0;
+
+    // =====================================
+    // 初期化処理
+    // =====================================
+    document.addEventListener('DOMContentLoaded', () => {
+      loadData();
+      updateBadges();
+      renderHistory();
+      renderMaster();
+
+      // 単位変更時に数量欄のラベルも連動させる
+      const unitSelect = document.getElementById('form-unit');
+      unitSelect.addEventListener('change', () => {
+        document.getElementById('qty-unit-label').textContent = unitSelect.value;
+      });
+
+      // 前回の担当者・保管場所を復元
+      const savedStaff = localStorage.getItem(STORAGE_KEY_STAFF);
+      if (savedStaff) document.getElementById('form-staff').value = savedStaff;
+
+      const savedLocation = localStorage.getItem(STORAGE_KEY_LOCATION);
+      if (savedLocation) document.getElementById('form-location').value = savedLocation;
+
+      // Enterキーで手動検索
+      document.getElementById('manual-code-input').addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleManualCode();
+        }
+      });
+    });
+
+    function loadData() {
+      try {
+        const storedMaster = localStorage.getItem(STORAGE_KEY_MASTER);
+        masterData = storedMaster ? JSON.parse(storedMaster) : [...DEFAULT_MASTER];
+        if (!storedMaster) {
+          localStorage.setItem(STORAGE_KEY_MASTER, JSON.stringify(masterData));
+        }
+      } catch (e) {
+        masterData = [...DEFAULT_MASTER];
+      }
+
+      try {
+        const storedHistory = localStorage.getItem(STORAGE_KEY_HISTORY);
+        historyData = storedHistory ? JSON.parse(storedHistory) : [];
+      } catch (e) {
+        historyData = [];
+      }
+    }
+
+    function saveHistory() {
+      localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(historyData));
+      updateBadges();
+    }
+
+    function saveMaster() {
+      localStorage.setItem(STORAGE_KEY_MASTER, JSON.stringify(masterData));
+    }
+
+    // =====================================
+    // 効果音 (Web Audio API)
+    // =====================================
+    function initAudio() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (AudioContext) audioCtx = new AudioContext();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+function playBeep(type = 'success') {
+      // 資材名の枠（scanned-info-box）だけを2回点滅させる
+      const infoBox = document.getElementById('scanned-info-box');
+      if (infoBox) {
+        const isSuccess = type === 'success';
+        const flashBg = isSuccess ? '#6ee7b7' : '#fcd34d';      // 濃い緑 / 濃い黄（点灯時）
+        const flashBorder = isSuccess ? '#059669' : '#d97706';  // 太枠の色（点灯時）
+        const normalBg = isSuccess ? '#ecfdf5' : '#fffbeb';     // 通常の薄い緑 / 薄い黄
+        const normalBorder = isSuccess ? '#34d399' : '#fbbf24'; // 通常の枠色
+
+        const setHighlight = (on) => {
+          infoBox.style.transition = 'background-color 0.1s, border-color 0.1s, box-shadow 0.1s';
+          infoBox.style.backgroundColor = on ? flashBg : normalBg;
+          infoBox.style.borderColor = on ? flashBorder : normalBorder;
+          infoBox.style.boxShadow = on ? `0 0 0 6px ${flashBg}80` : 'none';
+        };
+
+        setHighlight(true);                       // 1回目 点灯
+        setTimeout(() => setHighlight(false), 250); // 1回目 消灯
+        setTimeout(() => setHighlight(true), 450);  // 2回目 点灯
+        setTimeout(() => setHighlight(false), 750); // 2回目 消灯（元の色に戻る）
+      }
+
+       // バイブレーション（Android Chrome等で動作）
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        try {
+          if (type === 'success') {
+            navigator.vibrate(120); // 0.12秒の振動
+          } else if (type === 'warn') {
+            navigator.vibrate([100, 60, 100]); // 2回振動
+          }
+        } catch (e) {}
+      }
+
+      if (!soundEnabled) return;
+      try {
+        if (!audioCtx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          if (AudioContext) audioCtx = new AudioContext();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        if (!audioCtx) return;
+
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'success') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(1046.5, audioCtx.currentTime);
+          gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
+          osc.start(audioCtx.currentTime);
+          osc.stop(audioCtx.currentTime + 0.15);
+        } else if (type === 'warn') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+          gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+          osc.start(audioCtx.currentTime);
+          osc.stop(audioCtx.currentTime + 0.25);
+        }
+      } catch (e) {
+        console.error('Sound error:', e);
+      }
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      const btn = document.getElementById('btn-sound-toggle');
+      btn.textContent = soundEnabled ? '🔊 音ON' : '🔇 音OFF';
+      btn.className = soundEnabled
+        ? 'text-xs px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 font-semibold flex items-center gap-1 active:scale-95 transition'
+        : 'text-xs px-2.5 py-1 rounded-lg bg-slate-100 text-slate-400 font-semibold flex items-center gap-1 active:scale-95 transition';
+    }
+
+    // =====================================
+    // カメラ & バーコードスキャン制御
+    // =====================================
+    async function startCamera() {
+      initAudio();
+      if (isCameraRunning) return;
+
+      document.getElementById('camera-placeholder').classList.add('hidden');
+      document.getElementById('btn-start-camera').classList.add('hidden');
+      document.getElementById('btn-stop-camera').classList.remove('hidden');
+
+      // 既存のインスタンスが残っていればクリア
+      if (html5QrCode) {
+        try {
+          await html5QrCode.clear();
+        } catch (e) {}
+      }
+      html5QrCode = new Html5Qrcode("reader");
+
+      const config = {
+        fps: 20,
+        // 1Dバーコード用に「横長・細身」の枠にして、上下の罫線や文字の誤認識を防ぐ
+        qrbox: (viewfinderWidth, viewfinderHeight) => {
+          return {
+            width: Math.floor(viewfinderWidth * 0.90),
+            height: Math.floor(Math.min(viewfinderHeight * 0.30, 140))
+          };
+        },
+        // 社内用バーコード（NW-7/CODABAR・CODE39・CODE128・ITF）をすべて網羅
+        formatsToSupport: [
+          Html5QrcodeSupportedFormats.CODE_128,
+          Html5QrcodeSupportedFormats.CODE_39,
+          Html5QrcodeSupportedFormats.QR_CODE
+        ],
+        aspectRatio: 1.333,
+        videoConstraints: {
+          facingMode: "environment",
+          width: { min: 640, ideal: 1920 },
+          height: { min: 480, ideal: 1080 },
+          focusMode: "continuous",
+          zoom: 2 //
+        },
+        experimentalFeatures: {
+          useBarCodeDetectorIfSupported: true
+        }
+      };
+
+      const onScanSuccess = (decodedText) => {
+        const now = Date.now();
+        if (decodedText === lastScannedCode && (now - lastScannedTime) < 2000) {
+          return;
+        }
+        lastScannedCode = decodedText;
+        lastScannedTime = now;
+        processScannedCode(decodedText.trim());
+      };
+
+      try {
+        // 第1引数は { facingMode: "environment" } のみにする
+        await html5QrCode.start(
+          { facingMode: "environment" },
+          config,
+          onScanSuccess,
+          () => {}
+        );
+        isCameraRunning = true;
+      } catch (err1) {
+        console.warn('Primary camera start failed, retrying with fallback...', err1);
+        try {
+          // 背面カメラ指定で失敗した端末（PCや一部タブレット）向けのフォールバック
+          const devices = await Html5Qrcode.getCameras();
+          if (devices && devices.length > 0) {
+            const backCam = devices.find(d => /back|rear|environment|背面/i.test(d.label)) || devices[devices.length - 1];
+            await html5QrCode.start(
+              backCam.id,
+              { fps: 10, qrbox: 250 },
+              onScanSuccess,
+              () => {}
+            );
+            isCameraRunning = true;
+          } else {
+            throw err1;
+          }
+        } catch (err2) {
+          console.error('Camera start error:', err2);
+          const errMsg = (err2 && err2.message) ? err2.message : String(err2);
+          showToast(`カメラ起動エラー: ${errMsg}`, 'error');
+          resetCameraUI();
+        }
+      }
+    }
+
+    async function stopCamera() {
+      if (html5QrCode && isCameraRunning) {
+        try {
+          await html5QrCode.stop();
+          await html5QrCode.clear();
+        } catch (err) {
+          console.error('Camera stop error:', err);
+        }
+      }
+      isCameraRunning = false;
+      resetCameraUI();
+    }
+
+    function resetCameraUI() {
+      document.getElementById('camera-placeholder').classList.remove('hidden');
+      document.getElementById('btn-start-camera').classList.remove('hidden');
+      document.getElementById('btn-stop-camera').classList.add('hidden');
+    }
+
+    function handleManualCode() {
+      const input = document.getElementById('manual-code-input');
+      const code = input.value.trim();
+      if (!code) {
+        showToast('コードを入力してください', 'warn');
+        return;
+      }
+      processScannedCode(code);
+      input.value = '';
+    }
+
+    function simulateScan(code) {
+      initAudio();
+      processScannedCode(code);
+    }
+
+    function processScannedCode(code) {
+      const item = masterData.find(m => m.code === code);
+      const box = document.getElementById('scanned-info-box');
+      const badge = document.getElementById('status-badge');
+      const displayCode = document.getElementById('display-code');
+      const displayName = document.getElementById('display-name');
+      const displaySpec = document.getElementById('display-spec');
+      const unitSelect = document.getElementById('form-unit');
+      const qtyUnitLabel = document.getElementById('qty-unit-label');
+      const unregisteredFields = document.getElementById('unregistered-fields');
+
+      document.getElementById('form-code').value = code;
+      displayCode.textContent = code;
+
+      if (item) {
+        playBeep('success');
+        box.className = 'bg-emerald-50 border-2 border-emerald-400 rounded-xl p-3.5 transition-colors';
+        badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-600 text-white';
+        badge.textContent = 'マスタ一致';
+        displayName.textContent = item.name;
+        displaySpec.textContent = item.spec ? `規格: ${item.spec}` : '規格: ---';
+        unitSelect.value = item.unit || '㎏';
+        qtyUnitLabel.textContent = unitSelect.value;
+        unregisteredFields.classList.add('hidden');
+        showToast(`「${item.name}」を読み取りました`, 'success');
+      } else {
+        playBeep('warn');
+        box.className = 'bg-amber-50 border-2 border-amber-400 rounded-xl p-3.5 transition-colors';
+        badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500 text-white';
+        badge.textContent = '未登録コード';
+        displayName.textContent = 'マスタに未登録の資材です';
+        displaySpec.textContent = '下の欄に品名を入力してください';
+        unitSelect.value = '㎏';
+        qtyUnitLabel.textContent = '㎏';
+        unregisteredFields.classList.remove('hidden');
+        showToast('未登録のコードです。品名を入力してください。', 'warn');
+      }
+
+      document.getElementById('form-qty').value = 1;
+      document.getElementById('scanned-info-box').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    // =====================================
+    // フォーム操作 & 在庫登録
+    // =====================================
+    function adjustQty(delta) {
+      const input = document.getElementById('form-qty');
+      let val = parseFloat(input.value) || 0;
+      val = Math.max(0, Math.round((val + delta) * 10) / 10);
+      input.value = val;
+    }
+
+    function setQty(value) {
+      document.getElementById('form-qty').value = value;
+    }
+
+    function resetForm() {
+      document.getElementById('form-code').value = '';
+      document.getElementById('display-code').textContent = '---';
+      document.getElementById('display-name').textContent = 'バーコードを読み取ってください';
+      document.getElementById('display-spec').textContent = '規格: ---';
+      document.getElementById('form-unit').value = '㎏';
+      document.getElementById('qty-unit-label').textContent = '㎏';
+      document.getElementById('form-qty').value = 1;
+      document.getElementById('form-note').value = '';
+      document.getElementById('custom-name').value = '';
+      document.getElementById('unregistered-fields').classList.add('hidden');
+
+      const box = document.getElementById('scanned-info-box');
+      const badge = document.getElementById('status-badge');
+      box.className = 'bg-slate-50 border-2 border-dashed border-slate-300 rounded-xl p-3.5 transition-colors';
+      badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600';
+      badge.textContent = '未スキャン';
+    }
+
+    function submitInventory(e) {
+      e.preventDefault();
+
+      const code = document.getElementById('form-code').value.trim();
+      if (!code) {
+        showToast('先にバーコードを読み取るか、手動入力で検索してください', 'warn');
+        return;
+      }
+
+      const masterItem = masterData.find(m => m.code === code);
+      let name = masterItem ? masterItem.name : document.getElementById('custom-name').value.trim();
+      let spec = masterItem ? (masterItem.spec || '') : '';
+      let unit = document.getElementById('form-unit').value;
+
+      if (!name) {
+        showToast('未登録資材の品名を入力してください', 'warn');
+        document.getElementById('custom-name').focus();
+        return;
+      }
+
+      const location = document.getElementById('form-location').value;
+      const staff = document.getElementById('form-staff').value.trim();
+      const qty = parseFloat(document.getElementById('form-qty').value);
+      const note = document.getElementById('form-note').value.trim();
+
+      if (isNaN(qty) || qty < 0) {
+        showToast('正しい数量を入力してください', 'warn');
+        return;
+      }
+
+      localStorage.setItem(STORAGE_KEY_STAFF, staff);
+      localStorage.setItem(STORAGE_KEY_LOCATION, location);
+
+      const now = new Date();
+      const timestamp = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+
+      const record = {
+        id: 'rec_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        timestamp,
+        code,
+        name,
+        spec,
+        location,
+        staff,
+        qty,
+        unit,
+        note
+      };
+
+      historyData.unshift(record);
+      saveHistory();
+      renderHistory();
+
+      playBeep('success');
+      showToast(`登録完了: ${name} (${qty}${unit})`, 'success');
+
+      resetForm();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // =====================================
+    // 履歴一覧・編集・削除・CSV出力
+    // =====================================
+    function renderHistory() {
+      const container = document.getElementById('history-list');
+      const keyword = document.getElementById('filter-keyword').value.trim().toLowerCase();
+      const filterLoc = document.getElementById('filter-location').value;
+
+      const filtered = historyData.filter(rec => {
+        const matchLoc = !filterLoc || rec.location === filterLoc;
+        const matchKey = !keyword ||
+          rec.name.toLowerCase().includes(keyword) ||
+          rec.code.toLowerCase().includes(keyword) ||
+          rec.staff.toLowerCase().includes(keyword) ||
+          (rec.note && rec.note.toLowerCase().includes(keyword));
+        return matchLoc && matchKey;
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400">
+            <p class="text-sm font-medium">該当する棚卸し履歴がありません</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = filtered.map(rec => `
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5 space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                <span class="text-[11px] font-bold bg-blue-50 text-blue-700 px-2 py-0.5 rounded">${escapeHtml(rec.location)}</span>
+                <span class="text-[11px] font-mono text-slate-500">${escapeHtml(rec.code)}</span>
+              </div>
+              <div class="font-bold text-slate-800 text-sm leading-snug">${escapeHtml(rec.name)}</div>
+              ${rec.note ? `<div class="text-xs text-slate-500 mt-0.5">備考: ${escapeHtml(rec.note)}</div>` : ''}
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-2xl font-bold text-emerald-700 leading-none">${rec.qty}<span class="text-xs font-bold text-slate-500 ml-0.5">${escapeHtml(rec.unit)}</span></div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+            <div>${escapeHtml(rec.timestamp)} / 担当: ${escapeHtml(rec.staff)}</div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="openEditModal('${rec.id}')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-2.5 py-1 rounded-lg">編集</button>
+              <button type="button" onclick="confirmDeleteRecord('${rec.id}')" class="bg-red-50 hover:bg-red-100 text-red-600 font-bold px-2.5 py-1 rounded-lg">削除</button>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function openEditModal(id) {
+      const rec = historyData.find(r => r.id === id);
+      if (!rec) return;
+      document.getElementById('edit-id').value = rec.id;
+      document.getElementById('edit-name').textContent = rec.name;
+      document.getElementById('edit-code').textContent = rec.code;
+      document.getElementById('edit-location').value = rec.location;
+      document.getElementById('edit-qty').value = rec.qty;
+      document.getElementById('edit-unit').value = rec.unit || '㎏';
+      document.getElementById('edit-note').value = rec.note || '';
+      document.getElementById('edit-modal').classList.remove('hidden');
+    }
+
+    function closeEditModal() {
+      document.getElementById('edit-modal').classList.add('hidden');
+    }
+
+    function saveEdit() {
+      const id = document.getElementById('edit-id').value;
+      const idx = historyData.findIndex(r => r.id === id);
+      if (idx === -1) return;
+
+      const qty = parseFloat(document.getElementById('edit-qty').value);
+      if (isNaN(qty) || qty < 0) {
+        showToast('正しい数量を入力してください', 'warn');
+        return;
+      }
+
+      historyData[idx].location = document.getElementById('edit-location').value;
+      historyData[idx].qty = qty;
+      historyData[idx].unit = document.getElementById('edit-unit').value;
+      historyData[idx].note = document.getElementById('edit-note').value.trim();
+
+      saveHistory();
+      renderHistory();
+      closeEditModal();
+      showToast('履歴を更新しました', 'success');
+    }
+
+    let confirmAction = null;
+    function showConfirm(title, message, onOk) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      confirmAction = onOk;
+      document.getElementById('confirm-modal').classList.remove('hidden');
+      document.getElementById('confirm-ok-btn').onclick = () => {
+        if (confirmAction) confirmAction();
+        closeConfirmModal();
+      };
+    }
+
+    function closeConfirmModal() {
+      document.getElementById('confirm-modal').classList.add('hidden');
+      confirmAction = null;
+    }
+
+    function confirmDeleteRecord(id) {
+      showConfirm('履歴の削除', 'この棚卸しデータを削除しますか？', () => {
+        historyData = historyData.filter(r => r.id !== id);
+        saveHistory();
+        renderHistory();
+        showToast('削除しました', 'success');
+      });
+    }
+
+    function confirmClearHistory() {
+      if (historyData.length === 0) return;
+      showConfirm('履歴の全削除', '登録されているすべての棚卸し履歴を削除しますか？この操作は元に戻せません。', () => {
+        historyData = [];
+        saveHistory();
+        renderHistory();
+        showToast('履歴をすべて削除しました', 'success');
+      });
+    }
+
+    function downloadCSV() {
+      if (historyData.length === 0) {
+        showToast('出力する履歴データがありません', 'warn');
+        return;
+      }
+
+      const headers = ['日時', 'コード', '品名', '保管場所', '実在庫数', '単位', '担当者', '備考'];
+      const rows = historyData.map(r => [
+        r.timestamp,
+        r.code,
+        r.name,
+        r.location,
+        r.qty,
+        r.unit,
+        r.staff,
+        r.note || ''
+      ]);
+
+      const csvContent = '\uFEFF' + [headers, ...rows]
+        .map(row => row.map(val => `"${String(val).replace(/"/g, '""')}"`).join(','))
+        .join('\r\n');
+
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const d = new Date();
+      const dateStr = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+      a.href = url;
+      a.download = `tanaoroshi_${dateStr}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('CSVをダウンロードしました', 'success');
+    }
+
+    // =====================================
+    // マスタ管理
+    // =====================================
+    function renderMaster() {
+      const container = document.getElementById('master-list');
+      const countEl = document.getElementById('master-count');
+      const keyword = document.getElementById('master-search').value.trim().toLowerCase();
+
+      const filtered = masterData.filter(m =>
+        !keyword ||
+        m.code.toLowerCase().includes(keyword) ||
+        m.name.toLowerCase().includes(keyword)
+      );
+
+      countEl.textContent = filtered.length;
+
+      // パフォーマンスのため最大150件表示（検索で絞り込み可能）
+      const displayItems = filtered.slice(0, 150);
+      let html = displayItems.map(m => `
+        <div class="p-3 flex items-center justify-between gap-2 hover:bg-slate-50">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-mono font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">${escapeHtml(m.code)}</span>
+              <span class="text-[11px] font-bold text-slate-500">${escapeHtml(m.unit || '㎏')}</span>
+            </div>
+            <div class="text-sm font-bold text-slate-800 truncate mt-0.5">${escapeHtml(m.name)}</div>
+          </div>
+          <button type="button" onclick="selectFromMaster('${escapeHtml(m.code)}')" class="shrink-0 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-2.5 py-1.5 rounded-lg">入力へ</button>
+        </div>
+      `).join('');
+
+      if (filtered.length > 150) {
+        html += `<div class="p-3 text-center text-xs text-slate-400">ほか ${filtered.length - 150} 件（検索で絞り込めます）</div>`;
+      }
+
+      container.innerHTML = html;
+    }
+
+    function addMasterItem(e) {
+      e.preventDefault();
+      const code = document.getElementById('m-code').value.trim();
+      const name = document.getElementById('m-name').value.trim();
+      const spec = document.getElementById('m-spec').value.trim();
+      const unit = document.getElementById('m-unit').value;
+
+      if (!code || !name) return;
+
+      const existingIdx = masterData.findIndex(m => m.code === code);
+      if (existingIdx !== -1) {
+        masterData[existingIdx] = { code, name, spec, unit };
+        showToast(`コード ${code} のマスタを更新しました`, 'success');
+      } else {
+        masterData.unshift({ code, name, spec, unit });
+        showToast(`「${name}」をマスタに追加しました`, 'success');
+      }
+
+      saveMaster();
+      renderMaster();
+      document.getElementById('master-form').reset();
+    }
+
+    function selectFromMaster(code) {
+      switchTab('scan');
+      processScannedCode(code);
+    }
+
+    // =====================================
+    // UI制御 (タブ切替・バッジ・トースト)
+    // =====================================
+    function switchTab(tab) {
+      ['scan', 'history', 'master', 'settings'].forEach(t => {
+        const sec = document.getElementById(`tab-${t}`);
+        const nav = document.getElementById(`nav-${t}`);
+        if (t === tab) {
+          sec.classList.remove('hidden');
+          nav.className = 'flex flex-col items-center justify-center gap-0.5 text-blue-600 font-bold border-b-2 border-blue-600 transition relative';
+        } else {
+          sec.classList.add('hidden');
+          nav.className = 'flex flex-col items-center justify-center gap-0.5 text-slate-500 font-medium border-b-2 border-transparent transition relative';
+        }
+      });
+
+      if (tab !== 'scan' && isCameraRunning) {
+        stopCamera();
+      }
+      if (tab === 'history') renderHistory();
+      if (tab === 'master') renderMaster();
+      window.scrollTo({ top: 0 });
+    }
+
+    // =====================================
+    // 権限管理（使用者 / 管理者）
+    // =====================================
+    const STORAGE_KEY_ROLE = 'inventory_app_role_v1';
+    const ADMIN_PASSWORD = '1234'; // ← 必要に応じて任意の数字・文字に変更してください
+
+    function getCurrentRole() {
+      return localStorage.getItem(STORAGE_KEY_ROLE) || 'user';
+    }
+
+    function applyRoleUI() {
+      const isAdmin = getCurrentRole() === 'admin';
+      const masterForm = document.getElementById('master-form');
+      const lockMsg = document.getElementById('master-user-lock-msg');
+      const badge = document.getElementById('role-status-badge');
+      const statusBox = document.getElementById('role-status-box');
+      const loginForm = document.getElementById('admin-login-form');
+      const logoutArea = document.getElementById('admin-logout-area');
+
+      if (isAdmin) {
+        if (masterForm) masterForm.classList.remove('hidden');
+        if (lockMsg) lockMsg.classList.add('hidden');
+        if (badge) {
+          badge.textContent = '管理者（全項目可能）';
+          badge.className = 'text-xs font-bold px-3 py-1 rounded-full bg-emerald-600 text-white';
+        }
+        if (statusBox) statusBox.className = 'bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 flex items-center justify-between';
+        if (loginForm) loginForm.classList.add('hidden');
+        if (logoutArea) logoutArea.classList.remove('hidden');
+      } else {
+        if (masterForm) masterForm.classList.add('hidden');
+        if (lockMsg) lockMsg.classList.remove('hidden');
+        if (badge) {
+          badge.textContent = '使用者（制限あり）';
+          badge.className = 'text-xs font-bold px-3 py-1 rounded-full bg-slate-200 text-slate-700';
+        }
+        if (statusBox) statusBox.className = 'bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex items-center justify-between';
+        if (loginForm) loginForm.classList.remove('hidden');
+        if (logoutArea) logoutArea.classList.add('hidden');
+      }
+    }
+
+    function loginAdmin(e) {
+      e.preventDefault();
+      const input = document.getElementById('admin-pass-input');
+      if (input.value === ADMIN_PASSWORD) {
+        localStorage.setItem(STORAGE_KEY_ROLE, 'admin');
+        input.value = '';
+        applyRoleUI();
+        showToast('管理者モードに切り替えました', 'success');
+      } else {
+        showToast('パスワードが違います', 'error');
+        input.select();
+      }
+    }
+
+    function logoutAdmin() {
+      localStorage.setItem(STORAGE_KEY_ROLE, 'user');
+      applyRoleUI();
+      showToast('使用者モードに戻しました', 'success');
+    }
+
+    // 起動時に現在の権限を反映
+    document.addEventListener('DOMContentLoaded', applyRoleUI);
+    function updateBadges() {
+      const count = historyData.length;
+      document.getElementById('header-count').textContent = count;
+      const badge = document.getElementById('nav-badge');
+      badge.textContent = count;
+      if (count > 0) {
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    let toastTimer = null;
+    function showToast(message, type = 'success') {
+      const toast = document.getElementById('toast');
+      const icon = document.getElementById('toast-icon');
+      const msg = document.getElementById('toast-message');
+
+      msg.textContent = message;
+      if (type === 'success') {
+        toast.className = 'fixed top-32 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-xl shadow-xl font-bold text-sm text-white flex items-center space-x-2 toast-anim max-w-[90vw] bg-emerald-600';
+        icon.textContent = '✓';
+      } else if (type === 'warn') {
+        toast.className = 'fixed top-32 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-xl shadow-xl font-bold text-sm text-white flex items-center space-x-2 toast-anim max-w-[90vw] bg-amber-500';
+        icon.textContent = '!';
+      } else {
+        toast.className = 'fixed top-32 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-xl shadow-xl font-bold text-sm text-white flex items-center space-x-2 toast-anim max-w-[90vw] bg-red-600';
+        icon.textContent = '✕';
+      }
+
+      toast.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 2800);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+  </script>
+</body>
+</html>
