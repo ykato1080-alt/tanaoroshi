@@ -254,14 +254,14 @@
             <p class="text-xs text-slate-500">登録データはこの端末に自動保存されます</p>
           </div>
           <div class="flex items-center gap-2">
-            <button type="button" onclick="downloadCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl shadow-sm flex items-center gap-1.5 active:scale-95 transition">
+            <button type="button" id="btn-bulk-send" onclick="sendAllUnsent()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl shadow-sm flex items-center gap-1.5 active:scale-95 transition">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
               </svg>
-              CSV出力
+              未送信を一括送信
             </button>
             <button type="button" onclick="confirmClearHistory()" class="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-bold px-3 py-2.5 rounded-xl active:scale-95 transition">
-              全削除
+              送信済を削除
             </button>
           </div>
         </div>
@@ -489,9 +489,10 @@
     // 初期データ & 定数
     // =====================================
     const STORAGE_KEY_HISTORY = 'inventory_app_history_v1';
-    const STORAGE_KEY_MASTER = 'inventory_app_master_v2';
+    const STORAGE_KEY_MASTER = 'inventory_app_master_v4';
     const STORAGE_KEY_STAFF = 'inventory_app_staff_v1';
     const STORAGE_KEY_LOCATION = 'inventory_app_location_v2';
+    const GAS_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbwRHQLpCpOw2Trx_bpM2pACj1Ik4g8ie84eNM7ElfOgWDgCDQjxC2JluOCewH2ZwNlwnA/exec';
 
     // 「棚卸清書」シート全データ（規格は一旦保留、単位はデフォルトで㎏）
     const RAW_MASTER_TEXT = `
@@ -1834,15 +1835,26 @@
 
     const DEFAULT_MASTER = RAW_MASTER_TEXT.split('\n').map(line => {
       const parts = line.split('\t');
+      const code = (parts[0] || '').trim();
+      const name = (parts[1] || '').trim();
+
+      // 品名キーワードから単位を自動判定
+      let unit = '㎏'; // デフォルト（生地・原料・接着剤・その他）
+      if (/巻取|巻|ｱﾙﾐ|アルミ|ﾘﾎﾞﾝ|リボン|ﾃｰﾌﾟ|テープ|ﾊﾞﾝﾄﾞ|バンド|ﾋﾓ|ヒモ/.test(name)) {
+        unit = 'm';
+      } else if (/中箱|個箱|外箱|台紙|ﾗﾍﾞﾙ|ラベル|ｼｰﾙ|シール|袋|PC|ﾄﾚｰ|トレー|ｶｰﾄﾝ|カートン|BOX|箱ﾌﾀ/.test(name)) {
+        unit = '枚';
+      }
+
       return {
-        code: (parts[0] || '').trim(),
-        name: (parts[1] || '').trim(),
+        code,
+        name,
         spec: '',
-        unit: '㎏'
+        unit
       };
     }).filter(item => item.code !== '');
-
-    // アプリ状態
+    
+  // アプリ状態
     let masterData = [];
     let historyData = [];
     let html5QrCode = null;
@@ -1886,10 +1898,22 @@
     function loadData() {
       try {
         const storedMaster = localStorage.getItem(STORAGE_KEY_MASTER);
-        masterData = storedMaster ? JSON.parse(storedMaster) : [...DEFAULT_MASTER];
-        if (!storedMaster) {
-          localStorage.setItem(STORAGE_KEY_MASTER, JSON.stringify(masterData));
+        if (storedMaster) {
+          const parsed = JSON.parse(storedMaster);
+          // HTML側の最新マスタを土台にする
+          const merged = [...DEFAULT_MASTER];
+          const defaultCodes = new Set(DEFAULT_MASTER.map(m => m.code));
+          // 端末上で後から追加された独自資材だけ後ろに引き継ぐ
+          parsed.forEach(item => {
+            if (!defaultCodes.has(item.code)) {
+              merged.push(item);
+            }
+          });
+          masterData = merged;
+        } else {
+          masterData = [...DEFAULT_MASTER];
         }
+        localStorage.setItem(STORAGE_KEY_MASTER, JSON.stringify(masterData));
       } catch (e) {
         masterData = [...DEFAULT_MASTER];
       }
@@ -1910,7 +1934,69 @@
     function saveMaster() {
       localStorage.setItem(STORAGE_KEY_MASTER, JSON.stringify(masterData));
     }
+    async function sendAllUnsent() {
+      if (!GAS_WEBAPP_URL || GAS_WEBAPP_URL.includes('ここにコピー')) {
+        showToast('GASのURLが設定されていません', 'error');
+        return;
+      }
 
+      // まだ送信されていないデータ（synced が true 以外）を抽出
+      const unsentItems = historyData.filter(r => !r.synced);
+      if (unsentItems.length === 0) {
+        showToast('未送信のデータはありません', 'warn');
+        return;
+      }
+
+      const btn = document.getElementById('btn-bulk-send');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = `送信中... (0/${unsentItems.length})`;
+      }
+
+      let successCount = 0;
+      let failCount = 0;
+
+      for (let i = 0; i < unsentItems.length; i++) {
+        const record = unsentItems[i];
+        try {
+          await fetch(GAS_WEBAPP_URL, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(record)
+          });
+          // 送信成功したらフラグを true（送信済）にして保存
+          record.synced = true;
+          successCount++;
+        } catch (err) {
+          console.warn('送信失敗:', record.id, err);
+          failCount++;
+        }
+        if (btn) btn.textContent = `送信中... (${i + 1}/${unsentItems.length})`;
+      }
+
+      // 結果を保存して画面を更新
+      saveHistory();
+      renderHistory();
+
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = `
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+          </svg>
+          未送信を一括送信
+        `;
+      }
+
+      if (failCount === 0) {
+        playBeep('success');
+        showToast(`${successCount}件をスプレッドシートへ送信しました`, 'success');
+      } else {
+        playBeep('warn');
+        showToast(`${successCount}件成功 / ${failCount}件失敗（再送信してください）`, 'warn');
+      }
+    }
     // =====================================
     // 効果音 (Web Audio API)
     // =====================================
@@ -2249,15 +2335,18 @@ function playBeep(type = 'success') {
         staff,
         qty,
         unit,
-        note
+        note,
+        synced: false // ← 追加：最初は「未送信」として記録
       };
 
       historyData.unshift(record);
       saveHistory();
       renderHistory();
 
+      
       playBeep('success');
-      showToast(`登録完了: ${name} (${qty}${unit})`, 'success');
+      showToast(`端末に保存完了: ${name} (${qty}${unit})`, 'success');
+
 
       resetForm();
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2296,6 +2385,11 @@ function playBeep(type = 'success') {
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1.5 mb-1">
                 <span class="text-[11px] font-bold bg-blue-50 text-blue-700 px-2 py-0.5 rounded">${escapeHtml(rec.location)}</span>
+                <span class="text-[11px] font-mono text-slate-500">${escapeHtml(rec.code)}</span>
+                ${rec.synced
+                  ? '<span class="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">✓ 送信済</span>'
+                  : '<span class="text-[10px] font-bold bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full">● 未送信</span>'
+                }<span class="text-[11px] font-bold bg-blue-50 text-blue-700 px-2 py-0.5 rounded">${escapeHtml(rec.location)}</span>
                 <span class="text-[11px] font-mono text-slate-500">${escapeHtml(rec.code)}</span>
               </div>
               <div class="font-bold text-slate-800 text-sm leading-snug">${escapeHtml(rec.name)}</div>
@@ -2383,11 +2477,29 @@ function playBeep(type = 'success') {
 
     function confirmClearHistory() {
       if (historyData.length === 0) return;
-      showConfirm('履歴の全削除', '登録されているすべての棚卸し履歴を削除しますか？この操作は元に戻せません。', () => {
-        historyData = [];
+
+      const syncedCount = historyData.filter(r => r.synced).length;
+      const unsentCount = historyData.length - syncedCount;
+
+      if (syncedCount === 0) {
+        showToast('削除できる送信済みデータはありません（未送信データは保護されます）', 'warn');
+        return;
+      }
+
+      const message = unsentCount > 0
+        ? `送信済みの ${syncedCount}件 を削除しますか？（未送信の ${unsentCount}件 は消えずに残ります）`
+        : `送信済みの ${syncedCount}件 をすべて削除しますか？この操作は元に戻せません。`;
+
+      showConfirm('送信済み履歴の削除', message, () => {
+        historyData = historyData.filter(r => !r.synced);
         saveHistory();
         renderHistory();
-        showToast('履歴をすべて削除しました', 'success');
+        showToast(
+          unsentCount > 0
+            ? `送信済み ${syncedCount}件を削除しました（未送信 ${unsentCount}件は保持）`
+            : '送信済みの履歴をすべて削除しました',
+          'success'
+        );
       });
     }
 
@@ -2582,17 +2694,21 @@ function playBeep(type = 'success') {
     // 起動時に現在の権限を反映
     document.addEventListener('DOMContentLoaded', applyRoleUI);
     function updateBadges() {
-      const count = historyData.length;
-      document.getElementById('header-count').textContent = count;
+      const totalCount = historyData.length;
+      const unsentCount = historyData.filter(r => !r.synced).length;
+
+      // ヘッダーの「本日登録: ○件」は全件数のまま
+      document.getElementById('header-count').textContent = totalCount;
+
+      // 「棚卸し履歴」ボタンのバッジは未送信件数を表示
       const badge = document.getElementById('nav-badge');
-      badge.textContent = count;
-      if (count > 0) {
+      badge.textContent = unsentCount;
+      if (unsentCount > 0) {
         badge.classList.remove('hidden');
       } else {
         badge.classList.add('hidden');
       }
     }
-
     let toastTimer = null;
     function showToast(message, type = 'success') {
       const toast = document.getElementById('toast');
