@@ -282,7 +282,22 @@
       </div>
 
       <!-- 履歴リストコンテナ -->
-      <div id="history-list" class="space-y-2.5"></div>
+      <!-- 本日の送信済み（全員分・スプレッドシート連携） -->
+          <div class="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 mb-3">
+            <div class="flex items-center justify-between mb-2">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-bold text-blue-800">本日の送信済み（全員分）</span>
+                <span id="today-shared-count" class="text-[10px] font-bold bg-blue-600 text-white px-2 py-0.5 rounded-full">0件</span>
+              </div>
+              <button type="button" onclick="fetchTodayShared()" class="text-[11px] font-bold bg-white text-blue-700 border border-blue-200 px-2.5 py-1 rounded-lg active:scale-95 transition">
+                最新を取得
+              </button>
+            </div>
+            <div id="today-shared-list" class="space-y-1.5 max-h-48 overflow-y-auto text-xs text-slate-600">
+              <div class="text-[11px] text-slate-400">「最新を取得」を押すとスプレッドシートの本日のデータが表示されます</div>
+            </div>
+          </div>
+        <div id="history-list" class="space-y-2.5"></div>
     </section>
 
     <!-- ===================================== -->
@@ -1893,7 +1908,8 @@
           handleManualCode();
         }
       });
-    });
+          startAutoNotifyCheck();
+                                 });
 
     function loadData() {
       try {
@@ -1934,6 +1950,7 @@
     function saveMaster() {
       localStorage.setItem(STORAGE_KEY_MASTER, JSON.stringify(masterData));
     }
+    // 未送信データを一括送信
     async function sendAllUnsent() {
       if (!GAS_WEBAPP_URL || GAS_WEBAPP_URL.includes('ここにコピー')) {
         showToast('GASのURLが設定されていません', 'error');
@@ -1997,6 +2014,87 @@
         showToast(`${successCount}件成功 / ${failCount}件失敗（再送信してください）`, 'warn');
       }
     }
+
+   // 自動通知チェック用の状態変数
+    let lastKnownSharedCount = null;
+    let notifyIntervalId = null;
+
+    // 30秒おきにスプレッドシートを自動チェック
+    function startAutoNotifyCheck() {
+      if (notifyIntervalId) clearInterval(notifyIntervalId);
+      // 起動直後に現在の件数を記憶（最初は通知を出さない）
+      fetchTodayShared(true);
+      // 以降は30秒ごとにサイレントチェック
+      notifyIntervalId = setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          fetchTodayShared(true);
+        }
+      }, 30000); // 30000 = 30秒（1分にするなら 60000）
+    }
+
+    // スプレッドシートから本日の送信済みデータ（全員分）を取得
+    // isAuto = true のときは「取得中...」の表示を出さず、新着があったときだけ通知
+    async function fetchTodayShared(isAuto = false) {
+      if (!GAS_WEBAPP_URL || GAS_WEBAPP_URL.includes('ここにコピー')) {
+        if (!isAuto) showToast('GASのURLが設定されていません', 'error');
+        return;
+      }
+
+      const listEl = document.getElementById('today-shared-list');
+      const countEl = document.getElementById('today-shared-count');
+      if (!isAuto && listEl) {
+        listEl.innerHTML = '<div class="text-[11px] text-blue-600">スプレッドシートから取得中...</div>';
+      }
+
+      try {
+        const res = await fetch(GAS_WEBAPP_URL);
+        const data = await res.json();
+        if (data.status !== 'ok') throw new Error(data.message || '取得エラー');
+
+        const items = data.items || [];
+        if (countEl) countEl.textContent = `${items.length}件`;
+
+        // 新着チェック＆アプリ内通知
+        if (lastKnownSharedCount !== null && items.length > lastKnownSharedCount) {
+          const diff = items.length - lastKnownSharedCount;
+          const latest = items[0]; // 先頭が最新と仮定
+          const sender = latest && latest.staff ? `${latest.staff}さん` : '誰か';
+          const itemName = latest && latest.name ? `「${latest.name}」など` : '';
+          showToast(`🔔 新着: ${sender}が${itemName}${diff}件送信しました`, 'success');
+          if (typeof playBeep === 'function') playBeep('success');
+        }
+        lastKnownSharedCount = items.length;
+
+        if (items.length === 0) {
+          if (listEl) listEl.innerHTML = '<div class="text-[11px] text-slate-400">本日の登録データはまだありません</div>';
+          return;
+        }
+
+        if (listEl) {
+          listEl.innerHTML = items.map(item => `
+            <div class="bg-white rounded-xl p-2 border border-blue-100 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 text-[10px] text-slate-500">
+                  <span class="font-mono">${escapeHtml(item.time)}</span>
+                  <span class="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded font-bold">${escapeHtml(item.staff)}</span>
+                  <span class="bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded">${escapeHtml(item.location)}</span>
+                </div>
+                <div class="font-bold text-slate-800 truncate mt-0.5">${escapeHtml(item.name)}</div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="font-bold text-blue-700 text-sm">${escapeHtml(String(item.qty))}<span class="text-[10px] font-normal ml-0.5">${escapeHtml(item.unit)}</span></div>
+              </div>
+            </div>
+          `).join('');
+        }
+      } catch (err) {
+        console.warn('本日の送信済み取得エラー:', err);
+        if (!isAuto && listEl) {
+          listEl.innerHTML = '<div class="text-[11px] text-red-500">取得できませんでした（通信環境またはGASの再デプロイを確認してください）</div>';
+        }
+      }
+    }
+      
     // =====================================
     // 効果音 (Web Audio API)
     // =====================================
@@ -2389,8 +2487,7 @@ function playBeep(type = 'success') {
                 ${rec.synced
                   ? '<span class="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">✓ 送信済</span>'
                   : '<span class="text-[10px] font-bold bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full">● 未送信</span>'
-                }<span class="text-[11px] font-bold bg-blue-50 text-blue-700 px-2 py-0.5 rounded">${escapeHtml(rec.location)}</span>
-                <span class="text-[11px] font-mono text-slate-500">${escapeHtml(rec.code)}</span>
+                }
               </div>
               <div class="font-bold text-slate-800 text-sm leading-snug">${escapeHtml(rec.name)}</div>
               ${rec.note ? `<div class="text-xs text-slate-500 mt-0.5">備考: ${escapeHtml(rec.note)}</div>` : ''}
