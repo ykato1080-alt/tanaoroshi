@@ -2018,6 +2018,7 @@
    // 自動通知チェック用の状態変数
     let lastKnownSharedCount = null;
     let notifyIntervalId = null;
+    let todaySharedItems = [];
 
     // 30秒おきにスプレッドシートを自動チェック
     function startAutoNotifyCheck() {
@@ -2052,6 +2053,7 @@
         if (data.status !== 'ok') throw new Error(data.message || '取得エラー');
 
         const items = data.items || [];
+        todaySharedItems = items;
         if (countEl) countEl.textContent = `${items.length}件`;
 
         // 新着チェック＆アプリ内通知
@@ -2417,37 +2419,57 @@ function playBeep(type = 'success') {
         return;
       }
 
-      localStorage.setItem(STORAGE_KEY_STAFF, staff);
-      localStorage.setItem(STORAGE_KEY_LOCATION, location);
+      // 実際の保存処理（重複確認のOK時、または重複なし時に実行）
+      const executeSave = () => {
+        localStorage.setItem(STORAGE_KEY_STAFF, staff);
+        localStorage.setItem(STORAGE_KEY_LOCATION, location);
 
-      const now = new Date();
-      const timestamp = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+        const now = new Date();
+        const timestamp = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
 
-      const record = {
-        id: 'rec_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        timestamp,
-        code,
-        name,
-        spec,
-        location,
-        staff,
-        qty,
-        unit,
-        note,
-        synced: false // ← 追加：最初は「未送信」として記録
+        const record = {
+          id: 'rec_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          timestamp,
+          code,
+          name,
+          spec,
+          location,
+          staff,
+          qty,
+          unit,
+          note,
+          synced: false
+        };
+
+        historyData.unshift(record);
+        saveHistory();
+        renderHistory();
+
+        playBeep('success');
+        showToast(`端末に保存完了: ${name} (${qty}${unit})`, 'success');
+
+        resetForm();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       };
 
-      historyData.unshift(record);
-      saveHistory();
-      renderHistory();
+      // 重複チェック（同じ品名 ＆ 同じ数量）
+      const dupLocal = historyData.find(r => r.name === name && Number(r.qty) === qty);
+      const dupShared = todaySharedItems.find(item => item.name === name && Number(item.qty) === qty);
 
-      
-      playBeep('success');
-      showToast(`端末に保存完了: ${name} (${qty}${unit})`, 'success');
+      if (dupLocal || dupShared) {
+        const hit = dupLocal || dupShared;
+        const sourceLabel = dupLocal ? 'この端末の履歴' : '本日の送信済み（全員分）';
+        playBeep('warn');
+        showConfirm(
+          '⚠️ 重複登録の確認',
+          `${sourceLabel}に、同じ品名・同じ数量のデータがあります。\n\n品名：${name}\n数量：${qty}${unit}\n場所：${hit.location} / 担当：${hit.staff}\n\nこのまま登録しますか？`,
+          executeSave
+        );
+        return;
+      }
 
-
-      resetForm();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      // 重複がなければそのまま保存
+      executeSave();
     }
 
     // =====================================
