@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -60,7 +59,22 @@
 
 
   <!-- トースト通知 -->
-  <div id="toast" class="hidden fixed top-32 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-xl shadow-xl font-bold text-sm text-white flex items-center space-x-2 toast-anim max-w-[90vw]">
+  <div id="sticky-notify-bar" class="hidden fixed top-0 left-0 right-0 z-50 bg-amber-500 text-white shadow-lg border-b-2 border-amber-600">
+    <div class="max-w-3xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 animate-pulse">NEW</span>
+        <span id="sticky-notify-text" class="text-xs font-bold truncate">新しい送信があります</span>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" onclick="openSharedFromBanner()" class="bg-white text-amber-700 text-[11px] font-bold px-2.5 py-1 rounded-lg active:scale-95 transition">
+          確認する
+        </button>
+        <button type="button" onclick="hideStickyBanner()" class="text-white/90 hover:text-white text-sm font-bold px-1.5 py-0.5">
+          ✕
+        </button>
+      </div>
+    </div>
+  </div><div id="toast" class="hidden fixed top-32 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-xl shadow-xl font-bold text-sm text-white flex items-center space-x-2 toast-anim max-w-[90vw]">
     <span id="toast-icon"></span>
     <span id="toast-message"></span>
   </div>
@@ -209,7 +223,7 @@
             <div class="flex items-center gap-2">
               <button type="button" onclick="adjustQty(-1)" class="w-14 h-14 bg-slate-200 hover:bg-slate-300 active:bg-slate-400 text-slate-800 rounded-xl text-2xl font-bold flex items-center justify-center shrink-0 transition active:scale-95">－</button>
               <div class="relative flex-1">
-                <input type="number" id="form-qty" min="0" step="0.01" value="1" required class="w-full h-14 bg-white border-2 border-blue-500 rounded-xl text-center text-3xl font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-300">
+                <input type="number" id="form-qty" min="0" step="0.01" value="0" required class="w-full h-14 bg-white border-2 border-blue-500 rounded-xl text-center text-3xl font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-300">
                 <span id="qty-unit-label" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">㎏</span>
               </div>
               <button type="button" onclick="adjustQty(1)" class="w-14 h-14 bg-blue-100 hover:bg-blue-200 active:bg-blue-300 text-blue-800 rounded-xl text-2xl font-bold flex items-center justify-center shrink-0 transition active:scale-95">＋</button>
@@ -282,22 +296,27 @@
       </div>
 
       <!-- 履歴リストコンテナ -->
-      <!-- 本日の送信済み（全員分・スプレッドシート連携） -->
-          <div class="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 mb-3">
-            <div class="flex items-center justify-between mb-2">
-              <div class="flex items-center gap-1.5">
-                <span class="text-xs font-bold text-blue-800">本日の送信済み（全員分）</span>
-                <span id="today-shared-count" class="text-[10px] font-bold bg-blue-600 text-white px-2 py-0.5 rounded-full">0件</span>
-              </div>
-              <button type="button" onclick="fetchTodayShared()" class="text-[11px] font-bold bg-white text-blue-700 border border-blue-200 px-2.5 py-1 rounded-lg active:scale-95 transition">
-                最新を取得
-              </button>
-            </div>
-            <div id="today-shared-list" class="space-y-1.5 max-h-48 overflow-y-auto text-xs text-slate-600">
-              <div class="text-[11px] text-slate-400">「最新を取得」を押すとスプレッドシートの本日のデータが表示されます</div>
-            </div>
+      <div id="history-list" class="space-y-2.5"></div>
+    </section>
+
+    <!-- ===================================== -->
+    <!-- タブ2.5: 送信済み履歴（全員分）画面 -->
+    <!-- ===================================== -->
+    <section id="tab-shared" class="hidden space-y-4">
+      <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <h2 class="text-base font-bold text-blue-900">本日の送信済み（全員分）</h2>
+            <span id="today-shared-count" class="text-[11px] font-bold bg-blue-600 text-white px-2.5 py-0.5 rounded-full">0件</span>
           </div>
-        <div id="history-list" class="space-y-2.5"></div>
+          <button type="button" onclick="fetchTodayShared()" class="text-xs font-bold bg-white text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg active:scale-95 transition">
+            最新を取得
+          </button>
+        </div>
+        <div id="today-shared-list" class="space-y-2 text-xs text-slate-600">
+          <div class="text-xs text-slate-400">「最新を取得」を押すとスプレッドシートの本日のデータが表示されます</div>
+        </div>
+      </div>
     </section>
 
     <!-- ===================================== -->
@@ -384,32 +403,43 @@
   <div class="fixed bottom-0 left-0 right-0 z-40 shadow-[0_-2px_10px_rgba(0,0,0,0.12)]">
     <!-- ナビゲーションタブ（上段） -->
     <nav class="bg-white border-t border-b border-slate-200">
-      <div class="max-w-3xl mx-auto grid grid-cols-4 h-14">
+      <div class="max-w-3xl mx-auto grid grid-cols-5 h-14">
         <button type="button" onclick="switchTab('scan')" id="nav-scan" class="flex flex-col items-center justify-center gap-0.5 text-blue-600 font-bold border-b-2 border-blue-600 transition">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
           </svg>
-          <span class="text-[11px]">スキャン入力</span>
+          <span class="text-[10px]">スキャン</span>
         </button>
+
         <button type="button" onclick="switchTab('history')" id="nav-history" class="flex flex-col items-center justify-center gap-0.5 text-slate-500 font-medium border-b-2 border-transparent transition relative">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"></path>
           </svg>
-          <span class="text-[11px]">棚卸し履歴</span>
-          <span id="nav-badge" class="hidden absolute top-1 right-[15%] bg-emerald-600 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full min-w-[18px] text-center">0</span>
+          <span class="text-[10px]">棚卸し履歴</span>
+          <span id="nav-badge" class="hidden absolute top-1 right-[10%] bg-emerald-600 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full min-w-[18px] text-center">0</span>
         </button>
+
+        <!-- 追加：送信済み履歴（全員分）タブ -->
+        <button type="button" onclick="switchTab('shared')" id="nav-shared" class="flex flex-col items-center justify-center gap-0.5 text-slate-500 font-medium border-b-2 border-transparent transition relative">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"></path>
+          </svg>
+          <span class="text-[10px]">全員分履歴</span>
+        </button>
+
         <button type="button" onclick="switchTab('master')" id="nav-master" class="flex flex-col items-center justify-center gap-0.5 text-slate-500 font-medium border-b-2 border-transparent transition">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path>
           </svg>
-          <span class="text-[11px]">資材マスタ</span>
+          <span class="text-[10px]">資材マスタ</span>
         </button>
+
         <button type="button" onclick="switchTab('settings')" id="nav-settings" class="flex flex-col items-center justify-center gap-0.5 text-slate-500 font-medium border-b-2 border-transparent transition">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
           </svg>
-          <span class="text-[11px]">設定</span>
+          <span class="text-[10px]">設定</span>
         </button>
       </div>
     </nav>
@@ -2020,19 +2050,39 @@
     let notifyIntervalId = null;
     let todaySharedItems = [];
 
-    // 30秒おきにスプレッドシートを自動チェック
+    // 消えない通知バーを表示
+    function showStickyBanner(message) {
+      const bar = document.getElementById('sticky-notify-bar');
+      const text = document.getElementById('sticky-notify-text');
+      if (text) text.textContent = message;
+      if (bar) bar.classList.remove('hidden');
+    }
+
+    // 消えない通知バーを閉じる
+    function hideStickyBanner() {
+      const bar = document.getElementById('sticky-notify-bar');
+      if (bar) bar.classList.add('hidden');
+    }
+
+    // 「確認する」を押したら送信済み履歴（全員分）タブへ移動して通知バーを閉じる
+    function openSharedFromBanner() {
+      hideStickyBanner();
+      switchTab('shared');
+      fetchTodayShared(false);
+    }
+
+    // 15秒おきにスプレッドシートを自動チェック
     function startAutoNotifyCheck() {
       if (notifyIntervalId) clearInterval(notifyIntervalId);
       // 起動直後に現在の件数を記憶（最初は通知を出さない）
       fetchTodayShared(true);
-      // 以降は30秒ごとにサイレントチェック
+      // 以降は15秒ごとにサイレントチェック
       notifyIntervalId = setInterval(() => {
         if (document.visibilityState === 'visible') {
           fetchTodayShared(true);
         }
-      }, 30000); // 30000 = 30秒（1分にするなら 60000）
+      }, 15000); // 15000 = 15秒（30秒なら 30000、1分なら 60000）
     }
-
     // スプレッドシートから本日の送信済みデータ（全員分）を取得
     // isAuto = true のときは「取得中...」の表示を出さず、新着があったときだけ通知
     async function fetchTodayShared(isAuto = false) {
@@ -2059,10 +2109,13 @@
         // 新着チェック＆アプリ内通知
         if (lastKnownSharedCount !== null && items.length > lastKnownSharedCount) {
           const diff = items.length - lastKnownSharedCount;
-          const latest = items[0]; // 先頭が最新と仮定
+          const latest = items[0];
           const sender = latest && latest.staff ? `${latest.staff}さん` : '誰か';
           const itemName = latest && latest.name ? `「${latest.name}」など` : '';
-          showToast(`🔔 新着: ${sender}が${itemName}${diff}件送信しました`, 'success');
+          const msg = `${sender}が${itemName}${diff}件送信しました`;
+
+          showToast(`🔔 新着: ${msg}`, 'success');
+          showStickyBanner(msg); // ← 消えない通知バーを表示
           if (typeof playBeep === 'function') playBeep('success');
         }
         lastKnownSharedCount = items.length;
@@ -2352,7 +2405,7 @@ function playBeep(type = 'success') {
         showToast('未登録のコードです。品名を入力してください。', 'warn');
       }
 
-      document.getElementById('form-qty').value = 1;
+      document.getElementById('form-qty').value = 0;
       document.getElementById('scanned-info-box').scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
@@ -2377,7 +2430,7 @@ function playBeep(type = 'success') {
       document.getElementById('display-spec').textContent = '規格: ---';
       document.getElementById('form-unit').value = '㎏';
       document.getElementById('qty-unit-label').textContent = '㎏';
-      document.getElementById('form-qty').value = 1;
+      document.getElementById('form-qty').value = 0;
       document.getElementById('form-note').value = '';
       document.getElementById('custom-name').value = '';
       document.getElementById('unregistered-fields').classList.add('hidden');
@@ -2728,7 +2781,7 @@ function playBeep(type = 'success') {
     // UI制御 (タブ切替・バッジ・トースト)
     // =====================================
     function switchTab(tab) {
-      ['scan', 'history', 'master', 'settings'].forEach(t => {
+      ['scan', 'history', 'shared', 'master', 'settings'].forEach(t => {
         const sec = document.getElementById(`tab-${t}`);
         const nav = document.getElementById(`nav-${t}`);
         if (t === tab) {
@@ -2744,6 +2797,7 @@ function playBeep(type = 'success') {
         stopCamera();
       }
       if (tab === 'history') renderHistory();
+      if (tab === 'shared') fetchTodayShared(false);
       if (tab === 'master') renderMaster();
       window.scrollTo({ top: 0 });
     }
@@ -2864,3 +2918,6 @@ function playBeep(type = 'success') {
   </script>
 </body>
 </html>
+```[cite: 4]
+
+GitHubへアップロードして反映させた後、端末側で一度ページを再読み込みすると下部のタブが5つになり、「全員分履歴」タブが使えるようになります。
